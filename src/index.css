@@ -1,0 +1,233 @@
+@import 'tailwindcss';
+
+/*
+ * Tema iOS 26 "Liquid Glass".
+ * Skala `navy` dipertahankan namanya agar seluruh halaman ikut berubah:
+ * 50–800 = iOS System Blue, 900–950 = warna label iOS (hampir hitam).
+ */
+@theme {
+  --color-navy-50: #ebf4ff;
+  --color-navy-100: #d7e9ff;
+  --color-navy-200: #b0d3ff;
+  --color-navy-300: #80b9ff;
+  --color-navy-400: #4d9dff;
+  --color-navy-500: #1f86ff;
+  --color-navy-600: #007aff;
+  --color-navy-700: #007aff;
+  --color-navy-800: #0062cc;
+  --color-navy-900: #1c1c1e;
+  --color-navy-950: #000000;
+
+  --color-ios-blue: #007aff;
+  --color-ios-green: #34c759;
+  --color-ios-red: #ff3b30;
+  --color-ios-orange: #ff9500;
+  --color-ios-gray: #8e8e93;
+  --color-ios-fill: rgb(120 120 128 / 0.12);
+  --color-ios-separator: rgb(60 60 67 / 0.14);
+
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Inter', ui-sans-serif, system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+
+  --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply text-slate-900 antialiased;
+  letter-spacing: -0.01em;
+  background-color: #f2f2f7;
+  /* "wallpaper" lembut agar efek kaca terlihat */
+  background-image:
+    radial-gradient(60rem 40rem at 0% 0%, rgb(0 122 255 / 0.16), transparent 60%),
+    radial-gradient(50rem 36rem at 100% 10%, rgb(175 82 222 / 0.13), transparent 60%),
+    radial-gradient(56rem 40rem at 70% 100%, rgb(52 199 89 / 0.12), transparent 60%),
+    radial-gradient(40rem 30rem at 10% 90%, rgb(255 149 0 / 0.10), transparent 60%);
+  background-attachment: fixed;
+}
+
+code {
+  @apply rounded-md bg-black/5 px-1 py-0.5 text-[0.85em];
+}
+
+/* ---------- Liquid Glass ---------- */
+@utility glass {
+  background: rgb(255 255 255 / 0.58);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid rgb(255 255 255 / 0.65);
+  box-shadow:
+    inset 0 1px 0 0 rgb(255 255 255 / 0.85),
+    inset 0 -1px 0 0 rgb(255 255 255 / 0.25),
+    0 8px 32px -8px rgb(15 23 42 / 0.16),
+    0 2px 6px -2px rgb(15 23 42 / 0.08);
+}
+
+@utility glass-strong {
+  background: rgb(255 255 255 / 0.78);
+  -webkit-backdrop-filter: blur(40px) saturate(200%);
+  backdrop-filter: blur(40px) saturate(200%);
+  border: 1px solid rgb(255 255 255 / 0.75);
+  box-shadow:
+    inset 0 1px 0 0 rgb(255 255 255 / 0.9),
+    0 24px 64px -12px rgb(15 23 42 / 0.28),
+    0 4px 12px -4px rgb(15 23 42 / 0.1);
+}
+
+@utility glass-thin {
+  background: rgb(255 255 255 / 0.42);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  backdrop-filter: blur(16px) saturate(170%);
+  border: 1px solid rgb(255 255 255 / 0.55);
+  box-shadow:
+    inset 0 1px 0 0 rgb(255 255 255 / 0.7),
+    0 4px 16px -6px rgb(15 23 42 / 0.14);
+}
+
+/* Lensa: sorotan specular di tepi atas elemen kaca */
+@utility glass-sheen {
+  position: relative;
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(180deg, rgb(255 255 255 / 0.55) 0%, rgb(255 255 255 / 0) 42%);
+    mix-blend-mode: soft-light;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass,
+  .glass-strong,
+  .glass-thin {
+    background: rgb(255 255 255 / 0.96);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+.scrollbar-thin {
+  scrollbar-width: thin;
+}
+
+/* Efek tekan khas iOS */
+.press {
+  transition: transform 0.25s var(--ease-ios), background-color 0.2s, box-shadow 0.2s, opacity 0.2s;
+}
+.press:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.animate-in {
+  animation: dd-pop 0.42s var(--ease-ios);
+}
+@keyframes dd-pop {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-sheet-right {
+  animation: dd-sheet-r 0.45s var(--ease-ios);
+}
+.animate-sheet-left {
+  animation: dd-sheet-l 0.45s var(--ease-ios);
+}
+@keyframes dd-sheet-r {
+  from {
+    opacity: 0.4;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes dd-sheet-l {
+  from {
+    opacity: 0.4;
+    transform: translateX(-24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-fade {
+  animation: dd-fade 0.3s ease-out;
+}
+@keyframes dd-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Tabel di dalam kaca: header sticky ikut transparan */
+table thead:not(.sticky) {
+  background: rgb(255 255 255 / 0.35) !important;
+}
+
+/* Leaflet: marker divIcon tanpa latar default */
+.leaflet-div-icon.dd-marker,
+.leaflet-div-icon.dd-cluster,
+.dd-marker,
+.dd-cluster {
+  background: transparent;
+  border: none;
+}
+.leaflet-container {
+  font-family: inherit;
+  background: #dbe4ee;
+}
+.leaflet-tooltip {
+  border-radius: 10px;
+  border: 1px solid rgb(255 255 255 / 0.7);
+  background: rgb(255 255 255 / 0.82);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  box-shadow: 0 6px 20px -6px rgb(15 23 42 / 0.25);
+}
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: rgb(255 255 255 / 0.85);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: 0 12px 32px -8px rgb(15 23 42 / 0.3);
+}
+.leaflet-popup-content-wrapper {
+  border-radius: 18px;
+}
+.leaflet-bar {
+  border: 1px solid rgb(255 255 255 / 0.7) !important;
+  border-radius: 14px !important;
+  overflow: hidden;
+  box-shadow: 0 8px 24px -8px rgb(15 23 42 / 0.25) !important;
+}
+.leaflet-bar a {
+  background: rgb(255 255 255 / 0.72) !important;
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  border-bottom-color: rgb(60 60 67 / 0.12) !important;
+  color: #1c1c1e !important;
+}
+.leaflet-control-attribution {
+  border-radius: 8px 0 0 0;
+  background: rgb(255 255 255 / 0.6) !important;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}

@@ -1,0 +1,146 @@
+/**
+ * Uji logika inti (vitest). Data di bawah adalah DATA UJI SINTETIS
+ * (bukan data asli) hanya untuk memverifikasi perilaku fungsi.
+ */
+import { describe, expect, it } from 'vitest';
+import { normalizeApiResponse, mapReadiness, mapStreamTest } from '../src/services/normalizationService';
+import { buildSourceIndex } from '../src/services/sourceIndex';
+import { computeAllConflicts } from '../src/services/conflictService';
+import { validatePlan } from '../src/services/planningService';
+import { validatePlanningData } from '../src/services/localStorageService';
+import { extractCoordinatesFromText } from '../src/utils/coordinates';
+import { findOverlap } from '../src/utils/time';
+import { isPlaceholder, normalizeHeader, normalizePhone, parseUploadMbps } from '../src/utils/text';
+import { DEFAULT_PREFERENCES } from '../src/constants';
+import type { ApiResponse, DeploymentPlan } from '../src/types';
+
+const H = [
+  'Timestamp', 'Unit Kerja / UPT', 'Nama Lokasi Pantau Utama ', 'Nama Pilot 1', 'Nomor Sertifikat SIDOPI Pilot 1', 'Nomor Kontak Pilot 1 (WA Aktif)',
+  'Nama Lengkap VO 1', 'Nomor Kontak VO 1 (WA Aktif)', 'Jumlah Drone', 'Jumlah Drone Layak Pakai', 'Merk dan Tipe',
+  'Jumlah Pilot Bersertifikat', 'Deskripsi Titik LOT (Take-off/Landing) Utama', 'Status Kesiapan Operasional Pantauan Drone  ',
+];
+const row = (n: number, vals: string[]) => Object.fromEntries([['_rowNumber', n], ...H.map((h, i) => [h.trim().replace(/\s+/g, ' '), vals[i] ?? ''])]);
+const resp: ApiResponse = {
+  success: true,
+  timestamp: '2026-01-01T00:00:00Z',
+  sheets: [
+    {
+      sheetName: 'Uji',
+      headers: H,
+      headerKeys: H.map((h) => h.trim().replace(/\s+/g, ' ')),
+      totalRows: 3,
+      rows: [
+        row(2, ['1/1/2026 10:00:00', 'Unit Uji A', 'Lokasi Alfa', 'Pilot Satu', 'RPC-000-TEST', '0811000001', 'VO Satu', '0811000002', '2', '1', 'Drone Uji X', '3', 'Titik (-6.200000, 106.800000)', 'Siap operasional']),
+        row(3, ['1/1/2026 11:00:00', 'Unit Uji B', 'Lokasi Beta', 'Pilot Satu', '-', '+62811000001', '-', '', '1', '1', 'Drone Uji Y', '0', '-8774879, 131,2467125', 'Belum siap operasional']),
+        row(4, ['1/1/2026 12:00:00', 'Unit Uji B', 'lokasi alfa', '', '', '', '', '', '1', '0', 'Drone Uji Z', '', '', 'Siap operasional dengan catatan']),
+      ],
+    },
+  ],
+};
+
+const src = normalizeApiResponse(resp, { useLotTextCoordinates: true });
+const idx = buildSourceIndex(src);
+
+const plan = (id: string, locIdx: number, pilotId: string | null, s: DeploymentPlan['schedule'], status: DeploymentPlan['status'] = 'Ready'): DeploymentPlan => ({
+  id, name: id, locationId: src.locations[locIdx].id, locationNameSnapshot: '', unitKerjaSnapshot: '', schedule: s, shiftPattern: '', priority: 'Sedang', status, notes: '',
+  team: { teamName: '', primaryPilotId: pilotId, secondPilotId: null, vo1Id: null, vo2Id: null, drones: [] }, teamTemplateId: null, createdAt: '', updatedAt: '', version: 1, history: [],
+});
+
+describe('normalisasi', () => {
+  it('menormalkan header dan placeholder', () => {
+    expect(normalizeHeader(' Status Kelaikan/Sertifikasi  Drone\n')).toBe('Status Kelaikan/Sertifikasi Drone');
+    expect(isPlaceholder('"-"')).toBe(true);
+    expect(isPlaceholder('_')).toBe(true);
+    expect(isPlaceholder('Telkomsel')).toBe(false);
+    expect(normalizePhone('0811000001')).toBe('62811000001');
+    expect(normalizePhone('6281344508755.0')).toBe('6281344508755');
+    expect(parseUploadMbps('2 Mbps - 17 Mbps')).toBe(2);
+  });
+  it('memetakan status', () => {
+    expect(mapReadiness('Siap operasional dengan catatan')).toBe('READY_WITH_NOTES');
+    expect(mapReadiness('Belum siap operasional')).toBe('NOT_READY');
+    expect(mapStreamTest('Sudah diuji tetapi masih terdapat kendala')).toBe('ISSUE');
+  });
+  it('membuat ID stabil & tidak menganggap nama unik', () => {
+    expect(src.locations).toHaveLength(3);
+    expect(new Set(src.locations.map((l) => l.id)).size).toBe(3);
+    expect(src.duplicates.some((d) => d.locationIds.length === 2)).toBe(true);
+    const again = normalizeApiResponse(resp, { useLotTextCoordinates: true });
+    expect(again.locations.map((l) => l.id)).toEqual(src.locations.map((l) => l.id));
+  });
+  it('sertifikasi dari data individual, bukan kolom jumlah', () => {
+    const beta = src.locations[1];
+    expect(beta.personnel.find((p) => p.role === 'pilot1')?.hasCertificate).toBe(false);
+    expect(src.locations[0].personnel.find((p) => p.role === 'pilot1')?.hasCertificate).toBe(true);
+    expect(src.locations[0].qualityWarnings.some((w) => w.includes('Jumlah Pilot Bersertifikat'))).toBe(true);
+  });
+  it('koordinat hanya dari teks eksplisit yang valid', () => {
+    expect(src.locations[0].sourceCoordinate).toMatchObject({ lat: -6.2, lon: 106.8, source: 'lot-text' });
+    expect(src.locations[1].sourceCoordinate).toBeNull();
+    expect(src.locations[1].coordinateIssue).toBeTruthy();
+    expect(extractCoordinatesFromText(`REST AREA (5°43'29.5"S 105°40'07.5"E)`).coords[0].lat).toBeCloseTo(-5.72486, 4);
+    expect(extractCoordinatesFromText('Lapangan Parkir Mobil').coords).toHaveLength(0);
+  });
+});
+
+describe('konflik jadwal', () => {
+  it('memakai tanggal + jam, termasuk melewati tengah malam', () => {
+    const night = { startDate: '2026-12-20', endDate: '2026-12-21', startTime: '20:00', endTime: '08:00' };
+    expect(findOverlap(night, { startDate: '2026-12-22', endDate: '2026-12-22', startTime: '06:00', endTime: '07:00' })).not.toBeNull();
+    expect(findOverlap(night, { startDate: '2026-12-22', endDate: '2026-12-22', startTime: '09:00', endTime: '17:00' })).toBeNull();
+  });
+  it('mendeteksi orang yang sama lintas baris (nomor WA sama)', () => {
+    const pa = src.locations[0].personnel.find((p) => p.role === 'pilot1')!.id;
+    const pb = src.locations[1].personnel.find((p) => p.role === 'pilot1')!.id;
+    const s = { startDate: '2026-12-20', endDate: '2026-12-20', startTime: '08:00', endTime: '12:00' };
+    const plans = [plan('a', 0, pa, s), plan('b', 1, pb, { ...s, startTime: '11:00', endTime: '15:00' })];
+    const c = computeAllConflicts(plans, idx);
+    expect(c.get('a')?.length).toBe(1);
+    const v = validatePlan(plans[1], plans, idx, DEFAULT_PREFERENCES);
+    expect(v.allowedStatuses).not.toContain('Ready');
+    expect(v.allowedStatuses).toContain('Draft');
+  });
+  it('drone tidak boleh melebihi unit layak pakai', () => {
+    const p = plan('c', 2, null, { startDate: '2026-12-20', endDate: '2026-12-20', startTime: '08:00', endTime: '12:00' });
+    p.team.drones = [{ poolId: src.locations[2].id, typeLabel: 'Drone Uji Z', quantity: 1 }];
+    const v = validatePlan(p, [p], idx, DEFAULT_PREFERENCES);
+    expect(v.conflicts.some((x) => x.resourceType === 'drone')).toBe(true);
+  });
+  it('satu rencana aktif per lokasi kecuali multi-tim', () => {
+    const s = { startDate: '2026-12-20', endDate: '2026-12-20', startTime: '08:00', endTime: '12:00' };
+    const a = plan('a', 0, null, s, 'Draft');
+    const b = plan('b', 0, null, { ...s, startDate: '2026-12-25', endDate: '2026-12-25' }, 'Draft');
+    expect(validatePlan(b, [a, b], idx, DEFAULT_PREFERENCES).allowedStatuses).toHaveLength(0);
+    expect(validatePlan(b, [a, b], idx, { ...DEFAULT_PREFERENCES, allowMultiTeamGlobal: true }).allowedStatuses.length).toBeGreaterThan(0);
+  });
+});
+
+describe('local storage', () => {
+  it('memvalidasi & membersihkan data rusak', () => {
+    const { data, issues } = validatePlanningData({ version: 1, deploymentPlans: [{ id: 'x', locationId: 'l', status: 'Aneh' }, { foo: 1 }], localCoordinates: { l: { lat: 'a' } } });
+    expect(data.deploymentPlans).toHaveLength(1);
+    expect(data.deploymentPlans[0].status).toBe('Draft');
+    expect(Object.keys(data.localCoordinates)).toHaveLength(0);
+    expect(issues.length).toBeGreaterThan(0);
+  });
+});
+
+describe('tim drone otomatis dari baris spreadsheet', () => {
+  it('satu baris = satu tim, berisi personel & drone baris itu', () => {
+    expect(idx.sourceTeams).toHaveLength(src.locations.length);
+    const t = idx.sourceTeamById.get(`${src.locations[0].id}::team`)!;
+    expect(t.teamName).toContain('Lokasi Alfa');
+    expect(t.teamName).toContain('(baris 2)'); // nama lokasi kembar → diberi nomor baris
+    expect(idx.personById.get(t.primaryPilotId!)?.name).toBe('Pilot Satu');
+    expect(idx.personById.get(t.vo1Id!)?.name).toBe('VO Satu');
+    expect(t.drones).toEqual([{ poolId: src.locations[0].id, typeLabel: 'Drone Uji X', quantity: 1 }]);
+    expect(t.gaps).toEqual([]);
+  });
+  it('menandai komposisi yang belum lengkap', () => {
+    const t = idx.sourceTeams[2];
+    expect(t.primaryPilotId).toBeNull();
+    expect(t.drones).toEqual([]);
+    expect(t.gaps).toContain('Tanpa VO');
+    expect(t.gaps).toContain('Tanpa drone layak pakai');
+  });
+});
