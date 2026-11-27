@@ -10,7 +10,7 @@ import { validatePlan } from '../src/services/planningService';
 import { validatePlanningData } from '../src/services/localStorageService';
 import { extractCoordinatesFromText } from '../src/utils/coordinates';
 import { findOverlap } from '../src/utils/time';
-import { isPlaceholder, normalizeHeader, normalizePhone, parseUploadMbps } from '../src/utils/text';
+import { isPlaceholder, normalizeHeader, normalizePhone, parseUploadMbps, splitSubLocations } from '../src/utils/text';
 import { DEFAULT_PREFERENCES } from '../src/constants';
 import type { ApiResponse, DeploymentPlan } from '../src/types';
 
@@ -142,5 +142,63 @@ describe('tim drone otomatis dari baris spreadsheet', () => {
     expect(t.drones).toEqual([]);
     expect(t.gaps).toContain('Tanpa VO');
     expect(t.gaps).toContain('Tanpa drone layak pakai');
+  });
+});
+
+describe('pemisahan baris multi-lokasi', () => {
+  const multi: ApiResponse = {
+    ...resp,
+    sheets: [
+      {
+        ...resp.sheets[0],
+        rows: [
+          row(2, ['1/1/2026 10:00:00', 'KSOP Banten', 'Pelabuhan Ciwandan, Pelabuhan BBJ', 'Pilot Banten', 'RPC-1', '0811000009', 'VO Banten', '0811000010', '2', '2', 'Drone Uji', '1',
+            'Ciwandan (-6.020000, 105.950000); BBJ (-5.990000, 106.000000)', 'Siap operasional']),
+          row(3, ['1/1/2026 11:00:00', 'Unit Lain', 'Terminal Kampung Rambutan, Jakarta Timur', '', '', '', '', '', '', '', '', '', '', '']),
+        ],
+      },
+    ],
+  };
+  const s2 = normalizeApiResponse(multi, { useLotTextCoordinates: true });
+  const i2 = buildSourceIndex(s2);
+
+  it('memecah nama lokasi menjadi beberapa lokasi', () => {
+    expect(splitSubLocations('Pelabuhan Ciwandan, Pelabuhan BBJ')).toEqual(['Pelabuhan Ciwandan', 'Pelabuhan BBJ']);
+    expect(splitSubLocations('KSOP Banten: Pelabuhan Ciwandan, Pelabuhan BBJ')).toEqual(['Pelabuhan Ciwandan', 'Pelabuhan BBJ']);
+    expect(splitSubLocations('Pelabuhan Merak dan Pelabuhan Bakauheni')).toEqual(['Pelabuhan Merak', 'Pelabuhan Bakauheni']);
+    expect(splitSubLocations('Terminal Kampung Rambutan, Jakarta Timur')).toEqual([]);
+    expect(s2.locations.map((l) => l.name)).toEqual(['Pelabuhan Ciwandan', 'Pelabuhan BBJ', 'Terminal Kampung Rambutan, Jakarta Timur']);
+  });
+  it('bagian pertama mempertahankan ID baris; tim & drone dipakai bersama', () => {
+    const [a, b] = s2.locations;
+    expect(b.id).toBe(`${a.id}-p2`);
+    expect(b.rowGroupId).toBe(a.id);
+    expect(b.personnel).toBe(a.personnel);
+    expect(b.dronePool.id).toBe(a.id);
+    expect(s2.people.filter((p) => p.name === 'Pilot Banten')).toHaveLength(1);
+    expect(s2.dronePools).toHaveLength(2);
+    expect(s2.duplicates).toHaveLength(0);
+    expect(i2.sourceTeams).toHaveLength(2);
+    const t = i2.sourceTeamById.get(`${b.id}::team`)!;
+    expect(t.id).toBe(`${a.id}::team`);
+    expect(t.locationIds).toEqual([a.id, b.id]);
+  });
+  it('koordinat LOT dibagikan per lokasi sesuai label', () => {
+    const [a, b] = s2.locations;
+    expect(a.sourceCoordinate).toMatchObject({ lat: -6.02, lon: 105.95 });
+    expect(b.sourceCoordinate).toMatchObject({ lat: -5.99, lon: 106 });
+  });
+  it('tim yang sama di dua lokasi pecahan tetap dicek bentrok', () => {
+    const [a, b] = s2.locations;
+    const pid = a.personnel[0].id;
+    const s = { startDate: '2026-12-20', endDate: '2026-12-20', startTime: '08:00', endTime: '12:00' };
+    const mk = (id: string, locId: string): DeploymentPlan => ({ ...plan(id, 0, pid, s), locationId: locId });
+    const c = computeAllConflicts([mk('x', a.id), mk('y', b.id)], i2);
+    expect(c.get('x')?.length).toBeGreaterThan(0);
+  });
+  it('dapat dimatikan', () => {
+    const off = normalizeApiResponse(multi, { useLotTextCoordinates: true, splitMultiLocationRows: false });
+    expect(off.locations).toHaveLength(2);
+    expect(off.locations[0].subLocations).toEqual(['Pelabuhan Ciwandan', 'Pelabuhan BBJ']);
   });
 });

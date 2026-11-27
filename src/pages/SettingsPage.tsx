@@ -310,6 +310,20 @@ export default function SettingsPage() {
           </div>
         </Section>
 
+        <Section title="Lokasi multi-tempat" description="Satu kantor/UPT kadang mengisi beberapa tempat dalam satu baris, mis. KSOP Banten: Pelabuhan Ciwandan, Pelabuhan BBJ.">
+          <Switch
+            checked={prefs.splitMultiLocationRows}
+            onChange={(v) => updatePreferences({ splitMultiLocationRows: v })}
+            label="Pisahkan otomatis menjadi lokasi terpisah (tim & drone tetap satu, dipakai bersama)"
+          />
+          <p className="text-xs text-slate-500">
+            Nama lokasi dipisah pada titik koma / baris baru, atau pada koma, &quot;dan&quot;, &quot;&amp;&quot; yang diikuti kata tempat (Pelabuhan, Terminal, Stasiun, Bandara, Dermaga, Rest Area, Gerbang Tol, KM, dll.).
+            Tiap lokasi punya marker, koordinat, dan rencana penempatan sendiri; jadwal tim yang sama di dua lokasi tetap dicek bentrok. Saat ini{' '}
+            {new Set(d.idx.locations.filter((l) => l.partCount > 1).map((l) => l.rowGroupId)).size} baris dipisah menjadi{' '}
+            {d.idx.locations.filter((l) => l.partCount > 1).length} lokasi. Bila opsi ini dimatikan, rencana/koordinat pada lokasi pecahan ke-2 dst. tidak lagi terhubung.
+          </p>
+        </Section>
+
         <Section title="Koordinat lokasi" description="Spreadsheet tidak memiliki kolom koordinat. Koordinat tidak pernah dikira-kira.">
           <Switch
             checked={prefs.useLotTextCoordinates}

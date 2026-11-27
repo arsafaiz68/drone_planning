@@ -150,6 +150,15 @@ export default function LocationDetailPage() {
           <Section title="Identitas & koordinasi">
             <InfoRow label="Nama lokasi" value={loc.name} />
             {loc.subLocations.length > 0 && <InfoRow label="Titik dalam sel" value={loc.subLocations.join('\n')} />}
+            {loc.partCount > 1 && (
+              <InfoRow
+                label="Dipisah dari baris"
+                value={`Baris ${loc.rowNumber} ("${loc.rowName}") berisi ${loc.partCount} lokasi. Tim & drone dipakai bersama dengan: ${(d.idx.siblingsById.get(loc.id) ?? [])
+                  .filter((x) => x.id !== loc.id)
+                  .map((x) => x.name)
+                  .join(', ')}.`}
+              />
+            )}
             <InfoRow label="Unit kerja" value={loc.unitKerja} />
             <InfoRow label="Status lokasi" value={loc.statusLokasi} />
             <InfoRow label="Status kesiapan sumber" value={<SourceReadinessBadge value={loc.readiness} raw={loc.readinessRaw} />} />

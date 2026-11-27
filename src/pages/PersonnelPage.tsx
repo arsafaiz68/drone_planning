@@ -38,7 +38,7 @@ export default function PersonnelPage() {
     if (kind && p.kind !== kind) return false;
     if (cert && (p.kind !== 'pilot' || (cert === 'yes') !== !!p.hasCertificate)) return false;
     if (unit && loc?.unitKerja !== unit) return false;
-    if (q && !nameKey(`${p.name} ${loc?.name}`).includes(nameKey(q))) return false;
+    if (q && !nameKey(`${p.name} ${loc?.rowName}`).includes(nameKey(q))) return false;
     return true;
   });
 
@@ -79,12 +79,12 @@ export default function PersonnelPage() {
     {
       key: 'loc',
       header: 'Lokasi sumber',
-      sortValue: (p) => d.idx.locationById.get(p.locationId)?.name ?? '',
+      sortValue: (p) => d.idx.locationById.get(p.locationId)?.rowName ?? '',
       cell: (p) => {
         const l = d.idx.locationById.get(p.locationId);
         return (
           <div className="text-xs">
-            <p>{l?.name}</p>
+            <p>{l?.rowName}</p>
             <p className="text-slate-500">{l?.unitKerja}</p>
           </div>
         );

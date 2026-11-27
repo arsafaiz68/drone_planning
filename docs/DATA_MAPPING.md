@@ -36,7 +36,7 @@ Normalisasi (Apps Script `normalizeHeader_` & frontend `normalizeHeader`): NBSP/
 | Daya Tahan Baterai | angka tanpa satuan: `0`…`45`, `3850` | ditampilkan apa adanya; satuan tidak diasumsikan |
 | Nomor WA | `0853…`, `+62821…`, `6281344508755.0`, `89674039954` | `normalizePhone` → `62…` hanya untuk pencocokan & tautan wa.me |
 | Placeholder kosong | `-`, `"-"`, `_`, `"_"`, `+`, `0`, `   -` | `isPlaceholder` → dianggap kosong |
-| Nama lokasi multi-titik | `Pelabuhan Labuan Bajo; Terminal Multipurpose`, `"Pelabuhan bulang linggi", "Pelabuhan ASDP"` | tetap 1 lokasi (1 baris); sub-titik ditampilkan informatif, tidak dipecah jadi lokasi baru |
+| Nama lokasi multi-tempat | `Pelabuhan Ciwandan, Pelabuhan BBJ`, `Pelabuhan Labuan Bajo; Terminal Multipurpose`, `"Pelabuhan bulang linggi", "Pelabuhan ASDP"` | **dipecah otomatis** menjadi beberapa lokasi (lihat §5a); tim & drone baris tetap satu. Dapat dimatikan di Pengaturan › Lokasi multi-tempat |
 | Status Lokasi | `Reguler`, `Strategis (24 Jam)`, kosong pada 21 baris | kosong → "(Tidak diisi)" |
 | Status Kesiapan | `Siap operasional`, `Siap operasional dengan catatan`, `Belum siap operasional` | `READY` / `READY_WITH_NOTES` / `NOT_READY` |
 | Uji Live Streaming | `Sudah diuji dan berhasil`, `Sudah diuji tetapi masih terdapat kendala`, `Belum dilakukan pengujian`, `Tidak dapat melakukan live streaming` | `SUCCESS` / `ISSUE` / `NOT_TESTED` / `CANNOT` |
@@ -98,6 +98,25 @@ drone = pool baris itu sebanyak `Jumlah Drone Layak Pakai` (tipe pertama). Nama:
 ditambah `(baris N)` bila nama lokasi kembar. Kekurangan (tanpa pilot individual / tanpa VO / tanpa
 drone layak) ditampilkan sebagai catatan. Tim ini read-only; untuk mengubahnya gunakan "Salin & ubah"
 (menjadi tim lokal) atau ubah komposisi langsung di form penempatan.
+
+### 5a. Baris multi-tempat (`splitRowLocation`)
+
+Satu kantor/UPT bisa mengisi beberapa tempat dalam satu baris (mis. KSOP Banten: `Pelabuhan Ciwandan, Pelabuhan BBJ`).
+Nama dipisah pada `;` / baris baru, atau pada koma, `dan`, `serta`, `&`, `+` yang diikuti kata tempat
+(Pelabuhan, Terminal, Stasiun, Bandara, Dermaga, Rest Area, Gerbang/Pintu Tol, KM, Pos, Jembatan, Halte, dll.).
+Awalan `"KSOP Banten: ..."` dibuang. Koma biasa (`Terminal Kampung Rambutan, Jakarta Timur`) tidak memecah.
+
+```
+bagian 1 : ID = ID baris (tidak berubah → rencana lama tetap terhubung)
+bagian n : ID = <ID baris>-p<n>, fingerprint = <fingerprint>-p<n>
+rowGroupId = ID baris · rowName = nama asli sel · partIndex / partCount
+```
+
+* Personel & pool drone **tidak diduplikasi**: dimiliki bagian 1 (`<ID baris>::pilot1`, pool `<ID baris>`) dan dipakai bersama,
+  sehingga tim yang sama di dua lokasi pecahan pada jam yang sama tetap terdeteksi bentrok, dan kapasitas drone layak pakai dibagi.
+* Tim Drone otomatis tetap **satu per baris** (`locationIds` berisi semua lokasi pecahan); `sourceTeamId(<id pecahan>)` adalah alias ke tim itu.
+* Koordinat teks LOT dibagi per lokasi bila labelnya cocok dengan nama tempat (atau jumlahnya sama dengan jumlah tempat, berdasarkan urutan); bila tidak dapat dipastikan, hanya bagian 1 yang mewarisi dan bagian lain ditandai perlu input manual.
+* Pecahan dari baris yang sama tidak dianggap duplikat.
 
 ## 6. Pemetaan kolom → model aplikasi
 

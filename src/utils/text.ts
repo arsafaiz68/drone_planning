@@ -143,14 +143,41 @@ export function splitList(value: unknown): string[] {
 }
 
 /** Pecah nama lokasi yang berisi beberapa titik ("A; B", "A, B"). Tidak menggabungkan/menghapus nilai asli. */
+/** Kata awal yang menandai nama tempat baru (dipakai agar koma/"dan" biasa tidak ikut memecah). */
+const PLACE_KEYWORDS =
+  'pelabuhan|pel\\.|stasiun|st\\.|terminal|dermaga|bandara|bandar udara|bundaran|simpang|gerbang tol|gerbang|pintu tol|exit tol|tol|rest area|gt|km|pos|jembatan|halte|pantai|alun-alun';
+
+const SPLIT_RE = new RegExp(
+  // ; atau baris baru selalu memisah. Koma, "&", "dan", "serta" hanya bila diikuti kata tempat.
+  `\\s*[;\\n]\\s*|\\s*(?:,|&|\\+|\\bdan\\b|\\bserta\\b)\\s*(?=["“]?(?:\\d+[.)]\\s*)?(?:${PLACE_KEYWORDS})(?:\\s|$))`,
+  'i',
+);
+
+/**
+ * Pecah nama lokasi yang berisi lebih dari satu tempat.
+ * Contoh: "Pelabuhan Ciwandan, Pelabuhan BBJ" → ["Pelabuhan Ciwandan", "Pelabuhan BBJ"].
+ * Awalan "KSOP Banten: ..." dibuang bila sisanya berisi beberapa tempat.
+ * Mengembalikan [] bila hanya ada satu tempat.
+ */
 export function splitSubLocations(value: unknown): string[] {
   const v = valueOrEmpty(value);
   if (!v) return [];
-  const parts = v
-    .split(/\s*[;]\s*|\s*,\s*(?=["“]?(?:pelabuhan|stasiun|terminal|dermaga|tol|jalan|rest area|gt)\b)/i)
-    .map((s) => s.replace(/^["“”]+|["“”]+$/g, '').trim())
-    .filter(Boolean);
-  return parts.length > 1 ? parts : [];
+  const clean = (s: string) =>
+    s
+      .replace(/^\s*(?:\d+[.)]|[-•*])\s*/, '') // penomoran "1." / "2)" / bullet
+      .replace(/^["“”']+|["“”']+$/g, '')
+      .replace(/[.,]+$/, '')
+      .trim();
+  const split = (s: string) => s.split(SPLIT_RE).map(clean).filter((x) => x && /[A-Za-zÀ-ÿ]/.test(x));
+  let parts = split(v);
+  // "KSOP Banten: Pelabuhan Ciwandan, Pelabuhan BBJ" → buang awalan sebelum ":"
+  const m = /^([^:\n]{2,80}):\s*([\s\S]+)$/.exec(v);
+  if (m) {
+    const rest = split(m[2]);
+    if (rest.length > 1) parts = rest;
+  }
+  const unique = parts.filter((p, i) => parts.findIndex((q) => q.toLowerCase() === p.toLowerCase()) === i);
+  return unique.length > 1 ? unique : [];
 }
 
 export function uid(prefix: string): string {

@@ -97,7 +97,8 @@ export default function TeamsPage() {
     return d.idx.sourceTeams.filter((t) => {
       const loc = d.idx.locationById.get(t.locationId);
       const names = planPeople({ team: t }, d.idx).map((pp) => pp.person?.name ?? '');
-      return [t.teamName, loc?.unitKerja ?? '', loc?.name ?? '', ...names].join(' ').toLowerCase().includes(q);
+      const locNames = t.locationIds.map((id) => d.idx.locationById.get(id)?.name ?? '');
+      return [t.teamName, loc?.unitKerja ?? '', ...locNames, ...names].join(' ').toLowerCase().includes(q);
     });
   }, [d.idx, query]);
   // tim ad-hoc yang terbentuk langsung dari rencana (tanpa template)
@@ -149,6 +150,11 @@ export default function TeamsPage() {
                         <p className="text-xs text-slate-500">
                           {loc?.unitKerja || '-'} · baris {t.rowNumber}
                         </p>
+                        {t.locationIds.length > 1 && (
+                          <p className="text-xs text-slate-600">
+                            Bertugas di {t.locationIds.length} lokasi: {t.locationIds.map((id) => d.idx.locationById.get(id)?.name ?? id).join(', ')}
+                          </p>
+                        )}
                       </div>
                       <div className="flex shrink-0 flex-col items-end gap-1">
                         <Badge variant="muted">Otomatis</Badge>

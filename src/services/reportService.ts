@@ -162,7 +162,7 @@ export function buildReport(type: ReportType, f: ReportFilters, d: Derived): { r
           rows.push({
             'Merk dan Tipe': dr.typeLabel,
             Jumlah: dr.quantity,
-            'Lokasi Pool (Sumber)': home?.name ?? '',
+            'Lokasi Pool (Sumber)': home?.rowName ?? '',
             'Status Kelaikan': pool?.airworthinessRaw ?? '',
             'Layak Pakai di Pool': pool?.airworthyUnits ?? '',
             ...planBase(p, d),

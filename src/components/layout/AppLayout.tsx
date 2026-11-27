@@ -58,7 +58,10 @@ function useBootstrap() {
 
   // index provider untuk store perencanaan (menurunkan localAssignments)
   useEffect(() => {
-    setIndexProvider(() => computeSource(useSourceStore.getState().response, usePlanningStore.getState().data.userPreferences.useLotTextCoordinates).idx);
+    setIndexProvider(() => {
+      const p = usePlanningStore.getState().data.userPreferences;
+      return computeSource(useSourceStore.getState().response, p.useLotTextCoordinates, p.splitMultiLocationRows).idx;
+    });
   }, []);
 
   useEffect(() => {
@@ -68,11 +71,11 @@ function useBootstrap() {
 
   useEffect(() => {
     if (!response) return;
-    const { idx } = computeSource(response, prefs.useLotTextCoordinates);
+    const { idx } = computeSource(response, prefs.useLotTextCoordinates, prefs.splitMultiLocationRows);
     const n = reconcile(idx);
     if (n) toast.info('Referensi lokasi diperbarui', `${n} lokasi dicocokkan ulang karena nomor baris sumber bergeser.`);
     refreshAssignments();
-  }, [response, prefs.useLotTextCoordinates, reconcile, refreshAssignments]);
+  }, [response, prefs.useLotTextCoordinates, prefs.splitMultiLocationRows, reconcile, refreshAssignments]);
 
   useEffect(() => {
     if (shownIssues.current || !loadIssues.length) return;

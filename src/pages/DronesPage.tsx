@@ -29,19 +29,19 @@ export default function DronesPage() {
 
   const rows = pools.filter((p) => {
     const l = d.idx.locationById.get(p.locationId);
-    return !q || nameKey(`${p.types.join(' ')} ${l?.name} ${l?.unitKerja}`).includes(nameKey(q));
+    return !q || nameKey(`${p.types.join(' ')} ${l?.rowName} ${l?.unitKerja}`).includes(nameKey(q));
   });
 
   const columns: Column<SourceDronePool>[] = [
     {
       key: 'loc',
       header: 'Lokasi / unit',
-      sortValue: (p) => d.idx.locationById.get(p.locationId)?.name ?? '',
+      sortValue: (p) => d.idx.locationById.get(p.locationId)?.rowName ?? '',
       cell: (p) => {
         const l = d.idx.locationById.get(p.locationId);
         return (
           <div className="min-w-[180px] text-xs">
-            <p className="font-medium text-slate-900">{l?.name}</p>
+            <p className="font-medium text-slate-900">{l?.rowName}</p>
             <p className="text-slate-500">{l?.unitKerja}</p>
           </div>
         );

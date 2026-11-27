@@ -101,6 +101,17 @@ export interface SourceLocation {
   name: string;
   /** Beberapa respons berisi lebih dari satu titik dalam satu sel. */
   subLocations: string[];
+  /**
+   * ID lokasi bagian pertama dari baris spreadsheet ini. Personel & pool drone baris dimiliki ID ini.
+   * Sama dengan `id` untuk baris yang tidak dipecah.
+   */
+  rowGroupId: string;
+  /** Nama lokasi asli di sel spreadsheet (sebelum dipecah). */
+  rowName: string;
+  /** Urutan bagian (0 = bagian pertama) bila satu baris dipecah menjadi beberapa lokasi. */
+  partIndex: number;
+  /** Jumlah lokasi hasil pemecahan baris ini (1 = tidak dipecah). */
+  partCount: number;
   statusLokasi: string;
   polaShift: string;
   koordinatorName: string;
@@ -240,6 +251,8 @@ export interface SourceTeam extends TeamComposition {
   /** `${locationId}::team` */
   id: string;
   locationId: string;
+  /** Semua lokasi yang dilayani tim ini (lebih dari satu bila baris spreadsheet dipecah). */
+  locationIds: string[];
   rowNumber: number;
   /** Komposisi belum lengkap (mis. tanpa pilot individual / tanpa VO / tanpa drone layak). */
   gaps: string[];
@@ -311,6 +324,8 @@ export interface UserPreferences {
   sheetNames: string;
   basemap: 'osm' | 'esri';
   useLotTextCoordinates: boolean;
+  /** Pecah baris yang mengisi beberapa tempat (mis. "Pelabuhan Ciwandan, Pelabuhan BBJ") menjadi lokasi terpisah. */
+  splitMultiLocationRows: boolean;
   allowMultiTeamGlobal: boolean;
   multiTeamLocationIds: string[];
   readinessRules: ReadinessRuleConfig;

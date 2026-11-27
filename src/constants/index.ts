@@ -73,6 +73,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   sheetNames: '',
   basemap: 'osm',
   useLotTextCoordinates: true,
+  splitMultiLocationRows: true,
   allowMultiTeamGlobal: false,
   multiTeamLocationIds: [],
   readinessRules: DEFAULT_READINESS_RULES,

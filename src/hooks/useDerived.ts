@@ -51,13 +51,13 @@ export interface Derived {
   stats: Stats;
 }
 
-let lastSrcKey: [ApiResponse | null, boolean] | null = null;
+let lastSrcKey: [ApiResponse | null, boolean, boolean] | null = null;
 let lastSrc: { source: NormalizedSource | null; idx: SourceIndex } | null = null;
 
-export function computeSource(response: ApiResponse | null, useLot: boolean) {
-  if (lastSrc && lastSrcKey && lastSrcKey[0] === response && lastSrcKey[1] === useLot) return lastSrc;
-  const source = response ? normalizeApiResponse(response, { useLotTextCoordinates: useLot }) : null;
-  lastSrcKey = [response, useLot];
+export function computeSource(response: ApiResponse | null, useLot: boolean, splitRows = true) {
+  if (lastSrc && lastSrcKey && lastSrcKey[0] === response && lastSrcKey[1] === useLot && lastSrcKey[2] === splitRows) return lastSrc;
+  const source = response ? normalizeApiResponse(response, { useLotTextCoordinates: useLot, splitMultiLocationRows: splitRows }) : null;
+  lastSrcKey = [response, useLot, splitRows];
   lastSrc = { source, idx: buildSourceIndex(source) };
   return lastSrc;
 }
@@ -66,7 +66,7 @@ let lastKey: [unknown, PlanningData] | null = null;
 let lastDerived: Derived | null = null;
 
 export function computeDerived(response: ApiResponse | null, data: PlanningData): Derived {
-  const { source, idx } = computeSource(response, data.userPreferences.useLotTextCoordinates);
+  const { source, idx } = computeSource(response, data.userPreferences.useLotTextCoordinates, data.userPreferences.splitMultiLocationRows);
   if (lastDerived && lastKey && lastKey[0] === idx && lastKey[1] === data) return lastDerived;
   const rules = data.userPreferences.readinessRules;
   const plans = data.deploymentPlans;

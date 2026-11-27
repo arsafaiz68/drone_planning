@@ -146,6 +146,7 @@ function sanitizePrefs(v: unknown): UserPreferences {
     sheetNames: str(p.sheetNames),
     basemap: p.basemap === 'esri' ? 'esri' : 'osm',
     useLotTextCoordinates: typeof p.useLotTextCoordinates === 'boolean' ? p.useLotTextCoordinates : DEFAULT_PREFERENCES.useLotTextCoordinates,
+    splitMultiLocationRows: typeof p.splitMultiLocationRows === 'boolean' ? p.splitMultiLocationRows : DEFAULT_PREFERENCES.splitMultiLocationRows,
     allowMultiTeamGlobal: typeof p.allowMultiTeamGlobal === 'boolean' ? p.allowMultiTeamGlobal : false,
     multiTeamLocationIds: Array.isArray(p.multiTeamLocationIds) ? p.multiTeamLocationIds.filter((x): x is string => typeof x === 'string') : [],
     readinessRules: mergedRules,

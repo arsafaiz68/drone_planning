@@ -38,9 +38,11 @@ export function TeamComposer({ value, onChange, idx, locationId, schedule, other
   }, [schedule, otherPlans, currentPlanId, idx]);
 
   const people = useMemo(() => [...idx.personById.values()], [idx]);
+  // personel & drone dimiliki bagian pertama baris (lokasi hasil pemecahan memakai tim yang sama)
+  const ownerId = locationId ? (idx.locationById.get(locationId)?.rowGroupId ?? locationId) : locationId;
 
   const options = (kind: 'pilot' | 'vo'): ComboOption[] => {
-    const list = people.filter((p) => p.kind === kind && (allLocations || !locationId || p.locationId === locationId));
+    const list = people.filter((p) => p.kind === kind && (allLocations || !locationId || p.locationId === ownerId));
     const selectedIds = [value.primaryPilotId, value.secondPilotId, value.vo1Id, value.vo2Id];
     // pastikan pilihan saat ini tetap tampil meskipun dari lokasi lain
     for (const id of selectedIds) {
@@ -53,8 +55,8 @@ export function TeamComposer({ value, onChange, idx, locationId, schedule, other
       return {
         value: p.id,
         label: p.name,
-        description: `${ROLE_LABEL[p.role]} · ${loc?.name ?? ''}${p.kind === 'pilot' ? ` · ${p.sidopiNumber ? `SIDOPI ${p.sidopiNumber}` : 'tanpa nomor SIDOPI'}` : ''}${p.phoneRaw ? ` · ${p.phoneRaw}` : ''}`,
-        group: loc ? `${loc.name}` : undefined,
+        description: `${ROLE_LABEL[p.role]} · ${loc?.rowName ?? ''}${p.kind === 'pilot' ? ` · ${p.sidopiNumber ? `SIDOPI ${p.sidopiNumber}` : 'tanpa nomor SIDOPI'}` : ''}${p.phoneRaw ? ` · ${p.phoneRaw}` : ''}`,
+        group: loc ? `${loc.rowName}` : undefined,
         badge: conflict ? (
           <Badge variant="danger" title={`Bentrok dengan "${conflict}"`}>
             bentrok
@@ -67,8 +69,8 @@ export function TeamComposer({ value, onChange, idx, locationId, schedule, other
   };
 
   const pools = useMemo(
-    () => [...idx.poolById.values()].filter((p) => allLocations || !locationId || p.locationId === locationId || value.drones.some((d) => d.poolId === p.id)),
-    [idx, allLocations, locationId, value.drones],
+    () => [...idx.poolById.values()].filter((p) => allLocations || !locationId || p.locationId === ownerId || value.drones.some((d) => d.poolId === p.id)),
+    [idx, allLocations, locationId, ownerId, value.drones],
   );
 
   const pilotOptions = options('pilot');

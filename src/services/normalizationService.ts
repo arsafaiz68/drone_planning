@@ -197,6 +197,8 @@ function makePerson(
 // ------------------------------------------------------------ main
 export interface NormalizeOptions {
   useLotTextCoordinates: boolean;
+  /** Pecah baris yang mengisi beberapa tempat menjadi lokasi terpisah (default true). */
+  splitMultiLocationRows?: boolean;
 }
 
 export function normalizeApiResponse(resp: ApiResponse, opts: NormalizeOptions): NormalizedSource {
@@ -233,20 +235,21 @@ export function normalizeApiResponse(resp: ApiResponse, opts: NormalizeOptions):
     const sheetSlug = slugify(sheet.sheetName);
     for (const row of sheet.rows ?? []) {
       const loc = normalizeRow(row, sheet, idx, sheetSlug, opts);
-      if (loc) locations.push(loc);
+      if (loc) locations.push(...(opts.splitMultiLocationRows === false ? [loc] : splitRowLocation(loc)));
     }
   }
 
   const duplicates = detectDuplicates(locations);
   for (const g of duplicates) {
-    for (const id of g.locationIds) {
-      const loc = locations.find((l) => l.id === id);
-      if (loc) loc.qualityWarnings.push(`Kemungkinan duplikat: ${g.reason}`);
+    const ids = new Set(g.locationIds);
+    for (const loc of locations) {
+      if (ids.has(loc.id) || (g.key.startsWith('coord:') && ids.has(loc.rowGroupId))) loc.qualityWarnings.push(`Kemungkinan duplikat: ${g.reason}`);
     }
   }
 
-  const people = locations.flatMap((l) => l.personnel);
-  const dronePools = locations.map((l) => l.dronePool);
+  // lokasi hasil pemecahan baris memakai personel & pool drone yang sama → cukup sekali
+  const people = locations.filter((l) => l.partIndex === 0).flatMap((l) => l.personnel);
+  const dronePools = locations.filter((l) => l.partIndex === 0).map((l) => l.dronePool);
   return {
     locations,
     people,
@@ -368,6 +371,10 @@ function normalizeRow(
     unitKerja,
     name: nameValid ? valueOrEmpty(nameRaw) : nameRaw || '(tanpa nama)',
     subLocations: splitSubLocations(nameRaw),
+    rowGroupId: id,
+    rowName: nameValid ? valueOrEmpty(nameRaw) : nameRaw || '(tanpa nama)',
+    partIndex: 0,
+    partCount: 1,
     statusLokasi: valueOrEmpty(g('statusLokasi')),
     polaShift: valueOrEmpty(g('polaShift')),
     koordinatorName: valueOrEmpty(g('koordinatorName')),
@@ -416,6 +423,68 @@ function normalizeRow(
   };
 }
 
+/** Suffix ID untuk bagian ke-n (n ≥ 2) dari baris yang dipecah. Bagian pertama memakai ID baris apa adanya. */
+export const partSuffix = (n: number) => `-p${n}`;
+
+/**
+ * Satu baris yang mengisi beberapa tempat (mis. KSOP Banten: "Pelabuhan Ciwandan, Pelabuhan BBJ")
+ * dipecah menjadi beberapa lokasi. Tim (personel) & pool drone tetap satu — dimiliki bagian pertama dan
+ * dipakai bersama, sehingga pemeriksaan bentrok jadwal tetap berlaku antar lokasi pecahan.
+ * Bagian pertama mempertahankan ID baris agar rencana lokal yang sudah ada tidak putus.
+ */
+export function splitRowLocation(loc: SourceLocation): SourceLocation[] {
+  const parts = loc.isLikelyInvalid ? [] : loc.subLocations;
+  if (parts.length < 2) return [loc];
+
+  // koordinat dari teks LOT: cocokkan per bagian via label, lalu urutan bila jumlahnya sama
+  const coords = loc.sourceCoordinate?.source === 'lot-text' ? [loc.sourceCoordinate, ...loc.extraCoordinates] : [];
+  const assigned: (Coordinate | null)[] = parts.map(() => null);
+  const used = new Set<number>();
+  parts.forEach((p, i) => {
+    const pk = nameKey(p);
+    const j = coords.findIndex((c, k) => !used.has(k) && !!c.label && (nameKey(c.label).includes(pk) || pk.includes(nameKey(c.label))));
+    if (j >= 0) {
+      assigned[i] = coords[j];
+      used.add(j);
+    }
+  });
+  if (!used.size && coords.length === parts.length) coords.forEach((c, i) => (assigned[i] = c));
+  const shareCoordFallback = !coords.length || (!used.size && coords.length !== parts.length);
+
+  return parts.map((partName, i) => {
+    const isFirst = i === 0;
+    const id = isFirst ? loc.id : `${loc.id}${partSuffix(i + 1)}`;
+    let sourceCoordinate: Coordinate | null;
+    let extraCoordinates: Coordinate[];
+    let coordinateIssue = loc.coordinateIssue;
+    if (shareCoordFallback) {
+      // koordinat tidak dapat dipastikan milik bagian mana → hanya bagian pertama yang mewarisi
+      sourceCoordinate = isFirst ? loc.sourceCoordinate : null;
+      extraCoordinates = isFirst ? loc.extraCoordinates : [];
+      if (!isFirst && loc.sourceCoordinate) coordinateIssue = `Koordinat di Deskripsi LOT tidak dapat dipastikan untuk "${partName}"; perlu input koordinat manual.`;
+    } else {
+      sourceCoordinate = assigned[i];
+      extraCoordinates = [];
+      if (!sourceCoordinate) coordinateIssue = `Tidak ada koordinat di Deskripsi LOT untuk "${partName}"; perlu input koordinat manual.`;
+    }
+    return {
+      ...loc,
+      id,
+      fingerprint: isFirst ? loc.fingerprint : `${loc.fingerprint}${partSuffix(i + 1)}`,
+      name: partName,
+      subLocations: [],
+      rowGroupId: loc.id,
+      rowName: loc.rowName,
+      partIndex: i,
+      partCount: parts.length,
+      sourceCoordinate,
+      extraCoordinates,
+      coordinateIssue,
+      qualityWarnings: [...loc.qualityWarnings],
+    };
+  });
+}
+
 /** Deteksi kemungkinan duplikat. Tidak menggabungkan data. */
 export function detectDuplicates(locations: SourceLocation[]): DuplicateGroup[] {
   const groups: DuplicateGroup[] = [];
@@ -431,7 +500,8 @@ export function detectDuplicates(locations: SourceLocation[]): DuplicateGroup[] 
   }
   const byCoord = new Map<string, string[]>();
   for (const l of locations) {
-    if (!l.koordinatorPhoneNormalized || l.isLikelyInvalid) continue;
+    // pecahan baris yang sama memang berbagi koordinator — hanya bagian pertama yang dibandingkan
+    if (!l.koordinatorPhoneNormalized || l.isLikelyInvalid || l.partIndex > 0) continue;
     const k = `${nameKey(l.unitKerja)}|${l.koordinatorPhoneNormalized}`;
     byCoord.set(k, [...(byCoord.get(k) ?? []), l.id]);
   }
