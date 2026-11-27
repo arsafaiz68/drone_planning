@@ -41,6 +41,19 @@ function walk(dir) {
 }
 walk('src');
 
+// Endpoint server sinkron bersama: hanya boleh menulis ke api.github.com, tidak menyentuh Google
+for (const f of ['server/planningHandler.ts', 'api/planning.ts', 'netlify/functions/planning.mts']) {
+  let s = '';
+  try {
+    s = readFileSync(f, 'utf8');
+  } catch {
+    continue;
+  }
+  const code = s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  if (/script\.google|googleapis|SpreadsheetApp/i.test(code)) errors.push(`${f}: endpoint sinkron tidak boleh menyentuh Google`);
+  if (f.startsWith('server/') && !/const GITHUB_API = 'https:\/\/api\.github\.com'/.test(s)) errors.push(`${f}: tujuan tulis harus api.github.com`);
+}
+
 if (errors.length) {
   console.error('❌ Pemeriksaan read-only GAGAL:\n - ' + errors.join('\n - '));
   process.exit(1);

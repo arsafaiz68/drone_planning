@@ -1,5 +1,8 @@
 /**
- * Status & orkestrasi sinkronisasi GitHub. Konfigurasi (termasuk token) hanya disimpan di perangkat ini.
+ * Status & orkestrasi sinkronisasi data perencanaan.
+ *  - mode "shared" (bawaan): lewat endpoint /api/planning website → semua pengunjung berbagi data yang sama.
+ *  - mode "token": langsung ke repo GitHub pribadi dengan token di perangkat ini.
+ * Konfigurasi (termasuk token) hanya disimpan di perangkat ini.
  */
 import { create } from 'zustand';
 import type { PlanningData } from '@/types';
@@ -12,7 +15,11 @@ import {
   isConfigured,
   mergePlanningData,
   pushRemote,
+  sharedFetch,
+  sharedPush,
   type GithubSyncConfig,
+  type RemoteFile,
+  type SharedInfo,
 } from '@/services/githubSyncService';
 
 export const SYNC_CONFIG_KEY = 'drone_management_github_sync_config_v1';
@@ -31,13 +38,15 @@ interface PersistedState {
   target: string | null;
 }
 
-export type SyncStatus = 'off' | 'idle' | 'pending' | 'syncing' | 'error';
+/** unavailable = mode bersama dipilih tetapi server sinkron tidak tersedia/belum dikonfigurasi. */
+export type SyncStatus = 'off' | 'idle' | 'pending' | 'syncing' | 'error' | 'unavailable';
 
 interface SyncState extends PersistedState {
   config: GithubSyncConfig;
   status: SyncStatus;
   error: string | null;
   lastResult: string | null;
+  sharedInfo: SharedInfo | null;
   setConfig: (patch: Partial<GithubSyncConfig>) => void;
   disconnect: () => void;
   syncNow: () => Promise<boolean>;
@@ -60,13 +69,27 @@ function write(key: string, v: unknown) {
 }
 
 const EMPTY_STATE: PersistedState = { sha: null, base: null, lastSyncAt: null, lastKey: null, target: null };
-const targetOf = (c: GithubSyncConfig) => `${c.owner.trim()}/${c.repo.trim()}@${c.branch.trim()}:${c.path.trim()}`.toLowerCase();
+const tokenTarget = (c: GithubSyncConfig) => `token:${c.owner.trim()}/${c.repo.trim()}@${c.branch.trim()}:${c.path.trim()}`.toLowerCase();
+const sharedTarget = (i: SharedInfo) => `shared:${i.repo}@${i.branch}:${i.path}`.toLowerCase();
+
+function readConfig(): GithubSyncConfig {
+  try {
+    const raw = localStorage.getItem(SYNC_CONFIG_KEY);
+    if (!raw) return DEFAULT_SYNC_CONFIG;
+    const v = JSON.parse(raw) as Partial<GithubSyncConfig>;
+    // konfigurasi lama (sebelum ada mode) yang sudah berisi token → tetap mode token
+    const mode = v.mode ?? (v.token ? 'token' : 'shared');
+    return { ...DEFAULT_SYNC_CONFIG, ...v, mode };
+  } catch {
+    return DEFAULT_SYNC_CONFIG;
+  }
+}
 
 let inflight: Promise<boolean> | null = null;
 export const isSyncing = () => inflight !== null;
 
 export const useSyncStore = create<SyncState>((set, get) => {
-  const initialConfig = read(SYNC_CONFIG_KEY, DEFAULT_SYNC_CONFIG);
+  const initialConfig = readConfig();
   const persist = (s: Partial<PersistedState>) => {
     set(s);
     const { sha, base, lastSyncAt, lastKey, target } = get();
@@ -75,9 +98,18 @@ export const useSyncStore = create<SyncState>((set, get) => {
 
   const runOnce = async (): Promise<string> => {
     const c = get().config;
-    const target = targetOf(c);
+    let target: string;
+    let remote: RemoteFile | null;
+    if (c.mode === 'shared') {
+      const r = await sharedFetch();
+      set({ sharedInfo: r.info });
+      target = sharedTarget(r.info);
+      remote = r.remote;
+    } else {
+      target = tokenTarget(c);
+      remote = await fetchRemote(c);
+    }
     const base = get().target === target ? get().base : null;
-    const remote = await fetchRemote(c);
     const local = usePlanningStore.getState().data;
     const merged = remote ? mergePlanningData(base, local, remote.data) : local;
     const changedLocal = contentKey(merged) !== contentKey(local);
@@ -86,9 +118,9 @@ export const useSyncStore = create<SyncState>((set, get) => {
     const key = contentKey(finalData);
     let sha = remote?.sha ?? null;
     const needPush = !remote || key !== contentKey(remote.data);
-    if (needPush) sha = await pushRemote(c, finalData, sha);
+    if (needPush) sha = c.mode === 'shared' ? await sharedPush(finalData, sha, c.deviceName) : await pushRemote(c, finalData, sha);
     persist({ sha, base: structuredClone(finalData), lastSyncAt: new Date().toISOString(), lastKey: key, target });
-    return !remote ? 'File data dibuat di GitHub.' : changedLocal && needPush ? 'Perubahan digabung & dikirim.' : changedLocal ? 'Perubahan dari perangkat lain diterima.' : needPush ? 'Perubahan dikirim.' : 'Sudah sinkron.';
+    return !remote ? 'File data dibuat.' : changedLocal && needPush ? 'Perubahan digabung & dikirim.' : changedLocal ? 'Perubahan dari perangkat lain diterima.' : needPush ? 'Perubahan dikirim.' : 'Sudah sinkron.';
   };
 
   return {
@@ -97,15 +129,17 @@ export const useSyncStore = create<SyncState>((set, get) => {
     status: isConfigured(initialConfig) ? 'idle' : 'off',
     error: null,
     lastResult: null,
+    sharedInfo: null,
 
     setConfig: (patch) => {
       const config = { ...get().config, ...patch };
       write(SYNC_CONFIG_KEY, config);
-      set({ config, status: isConfigured(config) ? (get().status === 'off' ? 'idle' : get().status) : 'off' });
+      const modeChanged = patch.mode !== undefined && patch.mode !== get().config.mode;
+      set({ config, status: !isConfigured(config) ? 'off' : modeChanged || get().status === 'off' || get().status === 'unavailable' ? 'idle' : get().status, error: modeChanged ? null : get().error });
     },
 
     disconnect: () => {
-      const config = { ...get().config, token: '' };
+      const config = { ...get().config, mode: 'off' as const, token: '' };
       write(SYNC_CONFIG_KEY, config);
       persist(EMPTY_STATE);
       set({ config, status: 'off', error: null, lastResult: null });
@@ -134,6 +168,10 @@ export const useSyncStore = create<SyncState>((set, get) => {
           return true;
         } catch (e) {
           const offline = typeof navigator !== 'undefined' && !navigator.onLine;
+          if (!offline && e instanceof GithubError && e.status === 501) {
+            set({ status: 'unavailable', error: e.message });
+            return false;
+          }
           set({ status: 'error', error: offline ? 'Perangkat offline. Perubahan tetap tersimpan lokal dan dikirim saat online.' : (e as Error).message });
           return false;
         } finally {
@@ -154,7 +192,7 @@ export function startGithubSync() {
   if (started || typeof window === 'undefined') return;
   started = true;
   const s = useSyncStore;
-  const autoOn = () => isConfigured(s.getState().config) && s.getState().config.auto;
+  const autoOn = () => isConfigured(s.getState().config) && s.getState().config.auto && s.getState().status !== 'unavailable';
   let timer: ReturnType<typeof setTimeout> | null = null;
 
   if (autoOn()) void s.getState().syncNow();

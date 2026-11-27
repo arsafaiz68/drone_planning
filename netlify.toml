@@ -2,6 +2,13 @@
   command = "npm run build"
   publish = "dist"
 
+# Sinkron bersama data perencanaan (Netlify Function) — harus sebelum fallback SPA
+[[redirects]]
+  from = "/api/planning"
+  to = "/.netlify/functions/planning"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "/*"
   to = "/index.html"

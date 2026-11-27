@@ -26,15 +26,36 @@ Google Spreadsheet ──(read-only)──► Apps Script Web App (GET, JSON) �
 | **Laporan** | 10 jenis laporan, filter (unit, lokasi, status penempatan, status kesiapan, rentang tanggal), export **Excel / CSV / JSON**, Excel lengkap semua laporan |
 | **Pengaturan** | URL API & worksheet, uji koneksi, muat sumber dari file, export/import JSON perencanaan, import/export koordinat CSV, aturan kesiapan yang dapat diubah, multi-tim, kualitas data & pemetaan kolom, kapasitas Local Storage |
 
-### Sinkronisasi GitHub (opsional, banyak perangkat)
+### Sinkronisasi data perencanaan (banyak perangkat)
 
-Pengaturan › **Sinkronisasi GitHub** menyimpan data perencanaan ke satu file JSON (format sama dengan export JSON) di **repo GitHub privat terpisah** milik pengguna lewat GitHub Contents API — tanpa export/import manual.
+Proyek ini open source: **siapa pun yang membuka website boleh melihat & mengubah data perencanaan** (rencana, tim lokal, koordinat manual, catatan, aturan kesiapan). **Spreadsheet sumber tetap read-only** dan tidak pernah disentuh.
 
-* Siapkan repo privat (mis. `drone_planning_data`) dan *fine-grained token* dengan akses hanya ke repo itu, izin **Contents: Read and write**. Jangan memakai repo kode (publik, dan setiap simpan memicu deploy ulang).
-* Token disimpan **per perangkat** di Local Storage (`drone_management_github_sync_config_v1`), tidak ikut ke file yang disinkron. **Jangan** menaruh token di `.env`/`VITE_*` — nilainya masuk ke bundle website publik.
-* Sinkron otomatis: saat aplikasi dibuka, ±3 detik setelah ada perubahan, tiap 1 menit, dan saat tab aktif/online kembali.
-* Konflik antar perangkat digabung per rencana/tim/koordinat/catatan (merge 3 arah, yang terbaru menang; penghapusan ikut tersinkron). Basemap & tampilan statistik tetap per perangkat.
-* Google Spreadsheet tetap read-only; `npm run check:readonly` hanya mengizinkan metode tulis di `src/services/githubSyncService.ts` ke `api.github.com`.
+**Mode bersama (bawaan)** — semua pengunjung berbagi satu file `planning.json` di repo GitHub khusus data, lewat endpoint server `GET/PUT /api/planning` ([server/planningHandler.ts](server/planningHandler.ts), dibungkus [netlify/functions/planning.mts](netlify/functions/planning.mts) dan [api/planning.ts](api/planning.ts) untuk Vercel).
+
+Penyiapan oleh pemilik website (sekali saja):
+
+1. Buat repo khusus data, mis. `drone_planning_data` (boleh publik), centang "Add a README". Jangan pakai repo kode — setiap simpan akan memicu deploy ulang.
+2. Buat *fine-grained token*: akses hanya ke repo data, izin **Contents: Read and write**.
+3. Di dashboard hosting isi variabel lingkungan lalu deploy ulang:
+
+| Variabel | Isi |
+|---|---|
+| `GITHUB_DATA_TOKEN` | token dari langkah 2 |
+| `GITHUB_DATA_REPO` | `username/drone_planning_data` |
+| `GITHUB_DATA_BRANCH` | opsional, default `main` |
+| `GITHUB_DATA_PATH` | opsional, default `planning.json` |
+
+Catatan keamanan & perilaku:
+
+* Token hanya ada di server hosting, tidak pernah dikirim ke browser, dan **jangan** ditaruh di `.env`/`VITE_*` (nilai `VITE_*` masuk ke bundle publik). Endpoint hanya bisa menulis satu file JSON itu, dengan validasi bentuk data & batas ukuran 2 MB.
+* Bila data dirusak, versi lama bisa dipulihkan dari riwayat commit repo data (tautan tersedia di Pengaturan).
+* Sinkron otomatis: saat aplikasi dibuka, ±3 detik setelah ada perubahan, tiap 1 menit, dan saat tab aktif/online kembali. Perubahan bersamaan digabung per rencana/tim/koordinat/catatan (merge 3 arah, yang terbaru menang; penghapusan ikut tersinkron).
+* Basemap, tampilan statistik, **URL API & nama worksheet** tetap per perangkat — sumber data spreadsheet tidak bisa dialihkan lewat data bersama.
+* Saat dijalankan lokal (`npm run dev`) endpoint tidak tersedia; aplikasi otomatis memakai data lokal saja.
+
+**Mode lain** (Pengaturan › Sinkronisasi): *Repo GitHub pribadi* (token di perangkat sendiri) atau *Hanya lokal*.
+
+`npm run check:readonly` hanya mengizinkan metode tulis di `src/services/githubSyncService.ts` dan endpoint server, dan hanya ke `api.github.com`.
 
 ### Aturan penting yang diimplementasikan
 

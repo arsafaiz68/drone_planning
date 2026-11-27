@@ -11,7 +11,15 @@ import { DEFAULT_PREFERENCES } from '@/constants';
 
 export const GITHUB_API = 'https://api.github.com';
 
+/**
+ * shared = lewat endpoint server website (/api/planning) — semua pengunjung berbagi data yang sama, tanpa token.
+ * token  = langsung ke repo GitHub pribadi dengan token di perangkat ini.
+ * off    = hanya lokal di perangkat ini.
+ */
+export type SyncMode = 'shared' | 'token' | 'off';
+
 export interface GithubSyncConfig {
+  mode: SyncMode;
   owner: string;
   repo: string;
   branch: string;
@@ -24,6 +32,7 @@ export interface GithubSyncConfig {
 }
 
 export const DEFAULT_SYNC_CONFIG: GithubSyncConfig = {
+  mode: 'shared',
   owner: '',
   repo: 'drone_planning_data',
   branch: 'main',
@@ -33,7 +42,8 @@ export const DEFAULT_SYNC_CONFIG: GithubSyncConfig = {
   deviceName: '',
 };
 
-export const isConfigured = (c: GithubSyncConfig) => !!(c.owner.trim() && c.repo.trim() && c.path.trim() && c.token.trim());
+export const isTokenConfigured = (c: GithubSyncConfig) => !!(c.owner.trim() && c.repo.trim() && c.path.trim() && c.token.trim());
+export const isConfigured = (c: GithubSyncConfig) => (c.mode === 'shared' ? true : c.mode === 'token' ? isTokenConfigured(c) : false);
 
 export class GithubError extends Error {
   constructor(
@@ -139,8 +149,12 @@ export async function pushRemote(c: GithubSyncConfig, data: PlanningData, sha: s
 }
 
 // ------------------------------------------------------------ merge
-/** Preferensi yang hanya berlaku di perangkat ini (tidak ditimpa perangkat lain). */
-export const DEVICE_ONLY_PREFS: (keyof UserPreferences)[] = ['basemap', 'showStatCards'];
+/**
+ * Preferensi yang hanya berlaku di perangkat ini (tidak ditimpa perangkat lain).
+ * URL API & worksheet sengaja per perangkat: pada mode bersama siapa pun bisa mengubah data,
+ * jadi sumber data spreadsheet tidak boleh bisa dialihkan lewat sinkronisasi.
+ */
+export const DEVICE_ONLY_PREFS: (keyof UserPreferences)[] = ['basemap', 'showStatCards', 'apiUrlOverride', 'sheetNames'];
 
 /** Isi yang dibandingkan untuk menentukan perlu sinkron (tanpa metadata & data turunan). */
 export function contentKey(d: PlanningData): string {
@@ -216,4 +230,52 @@ export function mergePlanningData(base: PlanningData | null, local: PlanningData
     localNotes: Object.fromEntries(notes),
     userPreferences: prefs as unknown as UserPreferences,
   };
+}
+
+// ------------------------------------------------------------ mode bersama (endpoint server website)
+export const SHARED_API = '/api/planning';
+
+export interface SharedInfo {
+  configured: boolean;
+  repo: string;
+  branch: string;
+  path: string;
+  /** Riwayat perubahan file di GitHub (untuk memulihkan versi lama). */
+  htmlUrl: string;
+}
+
+/** Baca data bersama. remote null = file belum ada. */
+export async function sharedFetch(): Promise<{ info: SharedInfo; remote: RemoteFile | null }> {
+  let res: Response;
+  try {
+    res = await fetch(SHARED_API, { cache: 'no-store', headers: { Accept: 'application/json' } });
+  } catch (e) {
+    throw new GithubError(`Tidak dapat menghubungi server sinkron: ${(e as Error).message}`, 0);
+  }
+  if (!(res.headers.get('content-type') ?? '').includes('application/json')) {
+    throw new GithubError('Server sinkron bersama tidak tersedia di alamat ini (mis. saat dijalankan lokal dengan "npm run dev").', 501);
+  }
+  const j = (await res.json()) as Partial<SharedInfo> & { exists?: boolean; sha?: string; content?: string; error?: string };
+  if (!res.ok) throw new GithubError(j.error ?? `Server sinkron HTTP ${res.status}`, res.status);
+  const info: SharedInfo = { configured: !!j.configured, repo: j.repo ?? '', branch: j.branch ?? '', path: j.path ?? '', htmlUrl: j.htmlUrl ?? '' };
+  if (!info.configured) throw new GithubError('Server sinkron bersama belum dikonfigurasi di hosting (GITHUB_DATA_TOKEN & GITHUB_DATA_REPO).', 501);
+  if (!j.exists || !j.content || !j.sha) return { info, remote: null };
+  const { data, issues } = parsePlanningImport(j.content);
+  return { info, remote: { sha: j.sha, data, issues } };
+}
+
+export async function sharedPush(data: PlanningData, sha: string | null, device: string): Promise<string> {
+  const res = await fetch(SHARED_API, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ sha, device, payload: buildPlanningExport({ ...data, localAssignments: [] }) }),
+  });
+  let j: { sha?: string; error?: string } = {};
+  try {
+    j = await res.json();
+  } catch {
+    /* bukan JSON */
+  }
+  if (!res.ok || !j.sha) throw new GithubError(j.error ?? `Server sinkron HTTP ${res.status}`, res.status);
+  return j.sha;
 }

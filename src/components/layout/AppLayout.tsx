@@ -112,8 +112,8 @@ function SyncIndicator() {
   const status = useSyncStore((s) => s.status);
   const error = useSyncStore((s) => s.error);
   const lastSyncAt = useSyncStore((s) => s.lastSyncAt);
-  if (status === 'off') return null;
-  const dot = { idle: 'bg-ios-green', pending: 'bg-ios-orange', syncing: 'bg-ios-blue animate-pulse', error: 'bg-ios-red', off: 'bg-ios-gray' }[status];
+  if (status === 'off' || status === 'unavailable') return null;
+  const dot = { idle: 'bg-ios-green', pending: 'bg-ios-orange', syncing: 'bg-ios-blue animate-pulse', error: 'bg-ios-red', off: 'bg-ios-gray', unavailable: 'bg-ios-gray' }[status];
   const Icon = status === 'error' ? CloudOff : Cloud;
   return (
     <NavLink
@@ -135,7 +135,7 @@ function Header() {
   const originLabel = useSourceStore((s) => s.originLabel);
   const refresh = useSourceStore((s) => s.refresh);
   const prefs = usePlanningStore((s) => s.data.userPreferences);
-  const syncOn = useSyncStore((s) => s.status !== 'off');
+  const syncOn = useSyncStore((s) => s.status !== 'off' && s.status !== 'unavailable');
   const loc = useLocation();
   const current = NAV_ITEMS.find((n) => (n.end ? loc.pathname === n.to : loc.pathname.startsWith(n.to)));
 
@@ -158,7 +158,7 @@ function Header() {
         </p>
         <p className="hidden truncate text-[11px] text-slate-500 sm:block">
           Sinkronisasi terakhir: {formatDateTime(lastSync)}
-          {originLabel ? ` · ${originLabel}` : ''} · Spreadsheet read-only · Perencanaan {syncOn ? 'tersinkron ke GitHub' : 'tersimpan di perangkat ini'}
+          {originLabel ? ` · ${originLabel}` : ''} · Spreadsheet read-only · Perencanaan {syncOn ? 'tersinkron bersama' : 'tersimpan di perangkat ini'}
         </p>
       </div>
       <SyncIndicator />

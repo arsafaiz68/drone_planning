@@ -8,7 +8,8 @@ import { buildSourceIndex } from '../src/services/sourceIndex';
 import { computeAllConflicts } from '../src/services/conflictService';
 import { validatePlan } from '../src/services/planningService';
 import { emptyPlanningData, validatePlanningData } from '../src/services/localStorageService';
-import { fetchRemote, mergePlanningData, pushRemote } from '../src/services/githubSyncService';
+import { fetchRemote, mergePlanningData, pushRemote, sharedFetch, sharedPush } from '../src/services/githubSyncService';
+import { handlePlanning } from '../server/planningHandler';
 import { extractCoordinatesFromText } from '../src/utils/coordinates';
 import { findOverlap } from '../src/utils/time';
 import { isPlaceholder, normalizeHeader, normalizePhone, parseUploadMbps, splitSubLocations } from '../src/utils/text';
@@ -313,6 +314,53 @@ describe('sinkronisasi GitHub', () => {
       await expect(pushRemote(cfg, d, sha1)).rejects.toMatchObject({ status: 409 });
       expect(calls.some((c) => c.includes('/contents/data/planning.json'))).toBe(true);
     } finally {
+      globalThis.fetch = orig;
+    }
+  });
+});
+
+describe('sinkron bersama lewat endpoint server', () => {
+  const env = { token: 'srv-token', repo: 'pemilik/drone_planning_data', branch: 'main', path: 'planning.json' };
+  let file: { sha: string; content: string } | null = null;
+  let n = 0;
+  const ghAuth: string[] = [];
+  const fakeFetch = (async (input: string, init?: RequestInit) => {
+    if (input.startsWith('/api/planning')) {
+      const cfg = (globalThis as { __env?: typeof env }).__env ?? env;
+      return handlePlanning(new Request(`http://localhost${input}`, init), cfg);
+    }
+    const u = new URL(input);
+    ghAuth.push(String((init?.headers as Record<string, string>)?.Authorization));
+    expect(u.pathname).toBe('/repos/pemilik/drone_planning_data/contents/planning.json'); // hanya satu file
+    if (!init?.method || init.method === 'GET') return file ? new Response(JSON.stringify({ sha: file.sha, content: file.content, encoding: 'base64' }), { headers: { etag: `"${file.sha}"` } }) : new Response('{}', { status: 404 });
+    const body = JSON.parse(String(init.body));
+    if ((file?.sha ?? undefined) !== body.sha) return new Response('{}', { status: 409 });
+    file = { sha: `s${++n}`, content: body.content };
+    return new Response(JSON.stringify({ content: { sha: file.sha } }));
+  }) as typeof fetch;
+
+  it('membaca, menulis, menolak sha basi & data tidak valid; token tidak pernah ke browser', async () => {
+    const orig = globalThis.fetch;
+    globalThis.fetch = fakeFetch;
+    try {
+      const first = await sharedFetch();
+      expect(first.remote).toBeNull();
+      expect(first.info.repo).toBe('pemilik/drone_planning_data');
+      const d: PlanningData = { ...emptyPlanningData(), deploymentPlans: [{ ...plan('p1', 0, null, { startDate: '2026-12-20', endDate: '2026-12-20', startTime: '08:00', endTime: '12:00' }, 'Draft'), name: 'Rencana bersama ✓' }] };
+      const sha1 = await sharedPush(d, null, 'Uji <script>');
+      const got = await sharedFetch();
+      expect(got.remote?.sha).toBe(sha1);
+      expect(got.remote?.data.deploymentPlans[0].name).toBe('Rencana bersama ✓');
+      await sharedPush(d, sha1, '');
+      await expect(sharedPush(d, sha1, '')).rejects.toMatchObject({ status: 409 });
+      const bad = await fetch('/api/planning', { method: 'PUT', body: JSON.stringify({ payload: { foo: 1 } }) });
+      expect(bad.status).toBe(400);
+      expect(JSON.stringify(await (await fetch('/api/planning')).json())).not.toContain('srv-token');
+      expect(ghAuth.every((a) => a === 'Bearer srv-token')).toBe(true);
+      (globalThis as { __env?: typeof env }).__env = { ...env, token: '' };
+      await expect(sharedFetch()).rejects.toMatchObject({ status: 501 });
+    } finally {
+      delete (globalThis as { __env?: typeof env }).__env;
       globalThis.fetch = orig;
     }
   });

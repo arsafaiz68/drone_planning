@@ -248,8 +248,8 @@ export default function SettingsPage() {
         </Section>
 
         <Section
-          title="Sinkronisasi GitHub (banyak perangkat)"
-          description="Simpan data perencanaan ke satu file JSON di repo GitHub privat milik Anda, sehingga bisa dibuka di banyak perangkat tanpa export/import JSON. Spreadsheet tetap read-only."
+          title="Sinkronisasi data perencanaan (banyak perangkat)"
+          description="Data perencanaan disimpan ke satu file JSON di GitHub sehingga bisa dibuka & diubah dari banyak perangkat tanpa export/import JSON. Spreadsheet sumber tetap read-only."
         >
           <GithubSyncSettings />
         </Section>
@@ -305,8 +305,8 @@ export default function SettingsPage() {
                 const ok = await confirm({
                   title: 'Hapus seluruh data perencanaan lokal?',
                   description:
-                    useSyncStore.getState().status !== 'off'
-                      ? 'Sinkronisasi GitHub AKTIF: semua rencana, tim, koordinat manual, dan catatan juga akan terhapus dari file di GitHub dan dari SEMUA perangkat yang tersinkron. Untuk hanya melepas perangkat ini, gunakan "Putuskan" di bagian Sinkronisasi GitHub. Spreadsheet tidak terpengaruh.'
+                    !['off', 'unavailable'].includes(useSyncStore.getState().status)
+                      ? 'Sinkronisasi AKTIF: semua rencana, tim, koordinat manual, dan catatan juga akan terhapus dari data bersama di GitHub — untuk SEMUA pengguna & perangkat. Untuk hanya berhenti sinkron di perangkat ini, pilih mode "Hanya lokal" di bagian Sinkronisasi. Spreadsheet tidak terpengaruh.'
                       : 'Semua rencana, tim, koordinat manual, catatan, dan preferensi di perangkat ini akan dihapus. Spreadsheet tidak terpengaruh.',
                   confirmLabel: 'Hapus semua',
                   destructive: true,
