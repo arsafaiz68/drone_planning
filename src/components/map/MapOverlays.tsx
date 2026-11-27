@@ -7,6 +7,7 @@ import type { MarkerStatus, SourceLocation } from '@/types';
 import { EMPTY_FILTERS, countActiveFilters, uniqueSorted, type LocationFilters } from '@/utils/filters';
 import { cn } from '@/utils/cn';
 import { READINESS_LABEL, STREAM_LABEL } from '@/services/normalizationService';
+import { CATEGORY_LABEL, CATEGORY_ORDER, type LocationCategory } from '@/utils/locationCategory';
 
 export function MapLegend({ counts }: { counts: Record<MarkerStatus, number> }) {
   const [open, setOpen] = useState(true);
@@ -112,6 +113,16 @@ export function FilterPanel({
       <div className="space-y-2.5 overflow-y-auto p-3">
         <Field label="Cari nama lokasi">
           <Input value={filters.search} onChange={(e) => set('search', e.target.value)} placeholder="Nama lokasi / unit / koordinator" />
+        </Field>
+        <Field label="Jenis lokasi">
+          <Select value={filters.category} onChange={(e) => set('category', e.target.value as LocationCategory | '')}>
+            <option value="">Semua jenis</option>
+            {CATEGORY_ORDER.map((c) => (
+              <option key={c} value={c}>
+                {CATEGORY_LABEL[c]}
+              </option>
+            ))}
+          </Select>
         </Field>
         <Field label="Unit Kerja / UPT">
           <Select value={filters.unitKerja} onChange={(e) => set('unitKerja', e.target.value)}>

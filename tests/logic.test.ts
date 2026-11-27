@@ -12,6 +12,8 @@ import { extractCoordinatesFromText } from '../src/utils/coordinates';
 import { findOverlap } from '../src/utils/time';
 import { isPlaceholder, normalizeHeader, normalizePhone, parseUploadMbps, splitSubLocations } from '../src/utils/text';
 import { DEFAULT_PREFERENCES } from '../src/constants';
+import { classifyLocation } from '../src/utils/locationCategory';
+import { buildQueries, geocodeLocation, regionFromUnit, scoreResult } from '../src/services/geocodeService';
 import type { ApiResponse, DeploymentPlan } from '../src/types';
 
 const H = [
@@ -200,5 +202,61 @@ describe('pemisahan baris multi-lokasi', () => {
     const off = normalizeApiResponse(multi, { useLotTextCoordinates: true, splitMultiLocationRows: false });
     expect(off.locations).toHaveLength(2);
     expect(off.locations[0].subLocations).toEqual(['Pelabuhan Ciwandan', 'Pelabuhan BBJ']);
+  });
+});
+
+describe('jenis lokasi', () => {
+  const c = (name: string, unitKerja = '') => classifyLocation({ name, rowName: name, unitKerja });
+  it('mengklasifikasikan dari nama', () => {
+    expect(c('Pelabuhan Ciwandan')).toBe('pelabuhan');
+    expect(c('Bandara Komodo')).toBe('bandara');
+    expect(c('Stasiun Gambir')).toBe('stasiun');
+    expect(c('Terminal Kampung Rambutan')).toBe('terminal');
+    expect(c('Rest Area KM 57 Tol Jakarta-Cikampek')).toBe('rest_area');
+    expect(c('Gerbang Tol Cikampek Utama')).toBe('jalan_tol');
+    expect(c('Jalur Pantura Simpang Jomin')).toBe('jalan_arteri');
+    expect(c('Terminal Penumpang Pelabuhan Tanjung Priok')).toBe('pelabuhan');
+  });
+  it('fallback ke unit kerja', () => {
+    expect(c('Terminal Multipurpose', 'KSOP Labuan Bajo')).toBe('pelabuhan');
+    expect(c('Terminal Kalideres', 'BPTD Kelas II DKI Jakarta')).toBe('terminal');
+    expect(c('Merak', 'KSOP Kelas I Banten')).toBe('pelabuhan');
+    expect(c('Lokasi X')).toBe('lainnya');
+  });
+});
+
+describe('deteksi koordinat (penilaian usulan)', () => {
+  const loc = { name: 'Pelabuhan Ciwandan', rowName: 'Pelabuhan Ciwandan', unitKerja: 'KSOP Kelas I Banten', provinsi: '' };
+  it('membentuk kueri dengan wilayah dari unit kerja', () => {
+    expect(regionFromUnit('KSOP Kelas I Banten')).toBe('Banten');
+    expect(buildQueries(loc)).toEqual(['Pelabuhan Ciwandan, Banten', 'Pelabuhan Ciwandan']);
+  });
+  it('nama + jenis + wilayah cocok → keyakinan tinggi', () => {
+    const r = scoreResult({ name: 'Pelabuhan Ciwandan', display_name: 'Pelabuhan Ciwandan, Cilegon, Banten, Indonesia', category: 'amenity', type: 'ferry_terminal' }, loc);
+    expect(r.confidence).toBe('high');
+  });
+  it('nama berbeda → keyakinan rendah', () => {
+    const r = scoreResult({ name: 'Jalan Raya Anyer', display_name: 'Jalan Raya Anyer, Cilegon, Banten, Indonesia', category: 'highway', type: 'primary' }, loc);
+    expect(r.confidence).toBe('low');
+  });
+});
+
+describe('deteksi koordinat (alur pencarian)', () => {
+  it('mencoba kueri berurutan dan menandai hasil kata pembeda sebagai perkiraan', async () => {
+    const seen: string[] = [];
+    const orig = globalThis.fetch;
+    globalThis.fetch = (async (url: string) => {
+      const q = new URL(url).searchParams.get('q')!;
+      seen.push(q);
+      const body = q === 'ciwandan, Banten' ? [{ lat: '-6.03', lon: '106.0', display_name: 'Ciwandan, Cilegon, Banten, Indonesia', name: 'Ciwandan', category: 'boundary', type: 'administrative' }] : [];
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as typeof fetch;
+    try {
+      const r = await geocodeLocation({ name: 'Pelabuhan Ciwandan', rowName: 'Pelabuhan Ciwandan', unitKerja: 'KSOP Kelas I Banten', provinsi: '' }, { wait: async () => {} });
+      expect(seen).toEqual(['Pelabuhan Ciwandan, Banten', 'Pelabuhan Ciwandan', 'ciwandan, Banten']);
+      expect(r[0]).toMatchObject({ approximate: true, confidence: 'low', lat: -6.03 });
+    } finally {
+      globalThis.fetch = orig;
+    }
   });
 });

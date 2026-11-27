@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { MapContainer, TileLayer, useMap, useMapEvents, ZoomControl } from 'react-leaflet';
+import { CircleMarker, MapContainer, TileLayer, Tooltip, useMap, useMapEvents, ZoomControl } from 'react-leaflet';
 import type { DivIcon, MarkerCluster, MarkerClusterGroup, MarkerOptions } from 'leaflet';
 import L from './leafletSetup';
 
@@ -148,9 +148,11 @@ export interface DeploymentMapProps {
   onPick: (lat: number, lon: number) => void;
   resetSignal: number;
   focus: { lat: number; lon: number; seq: number } | null;
+  /** Titik usulan (belum disetujui) — ditampilkan sementara, putus-putus. */
+  preview?: { lat: number; lon: number; label: string } | null;
 }
 
-export function DeploymentMap({ points, basemap, onSelect, pickActive, onPick, resetSignal, focus }: DeploymentMapProps) {
+export function DeploymentMap({ points, basemap, onSelect, pickActive, onPick, resetSignal, focus, preview }: DeploymentMapProps) {
   const bm = BASEMAPS[basemap];
   const bounds = useMemo(() => L.latLngBounds(INDONESIA_LEAFLET_BOUNDS), []);
   return (
@@ -160,6 +162,18 @@ export function DeploymentMap({ points, basemap, onSelect, pickActive, onPick, r
       <ClusterLayer points={points} onSelect={onSelect} />
       <PickHandler active={pickActive} onPick={onPick} />
       <MapController resetSignal={resetSignal} focus={focus} />
+      {preview && (
+        <CircleMarker
+          key={`${preview.lat},${preview.lon}`}
+          center={[preview.lat, preview.lon]}
+          radius={11}
+          pathOptions={{ color: '#ff9500', weight: 3, dashArray: '4 4', fillColor: '#ff9500', fillOpacity: 0.25 }}
+        >
+          <Tooltip permanent direction="top" offset={[0, -10]}>
+            Usulan: {preview.label}
+          </Tooltip>
+        </CircleMarker>
+      )}
     </MapContainer>
   );
 }

@@ -15,7 +15,7 @@ Google Spreadsheet ──(read-only)──► Apps Script Web App (GET, JSON) �
 
 | Modul | Isi |
 |---|---|
-| **Overview / Peta** | Peta Indonesia (OSM / Esri Satellite), marker clustering, legenda, tombol "Indonesia", floating stat cards, panel filter, drawer detail saat marker diklik, panel lokasi tanpa koordinat, mode "pilih koordinat di peta", grafik ringkasan (Recharts) |
+| **Overview / Peta** | Peta Indonesia (OSM / Esri Satellite), marker clustering, legenda, tombol "Indonesia", floating stat cards, panel filter, drawer detail saat marker diklik, **rekap per jenis lokasi** (Pelabuhan, Bandara, Stasiun, Jalan Tol, Jalan Arteri, Rest Area, Terminal — klik untuk filter), panel lokasi tanpa koordinat dengan **deteksi koordinat otomatis** (usulan OSM Nominatim, perlu disetujui), mode "pilih koordinat di peta", grafik ringkasan (Recharts) |
 | **Lokasi Pantauan** | Tabel seluruh baris spreadsheet: cari, filter, sorting, pagination; detail 7 tab (Overview, Tim, Drone, Streaming, Kondisi Lapangan, Kebutuhan, Penempatan) + tab Data asli. Tidak ada tombol edit data master |
 | **Tim Drone** | Bentuk/edit/hapus template tim (pilot utama, pendamping, VO 1/2, drone) dari personel sumber |
 | **Pilot dan VO** | Daftar personel dengan status sertifikasi dari nomor SIDOPI individual, kontak WA, penugasan lokal |
@@ -29,7 +29,7 @@ Google Spreadsheet ──(read-only)──► Apps Script Web App (GET, JSON) �
 ### Aturan penting yang diimplementasikan
 
 * **Status marker = status perencanaan lokal** (hijau/kuning/merah/biru/abu-abu), dibedakan dari kolom "Status Kesiapan" spreadsheet.
-* **Koordinat tidak pernah dikarang.** File Excel tidak memiliki kolom koordinat; aplikasi hanya membaca koordinat yang ditulis eksplisit di kolom *Deskripsi Titik LOT* (bisa dimatikan). Sisanya: input manual / klik di peta / import CSV → disimpan di `localCoordinates`.
+* **Koordinat tidak pernah dikarang.** File Excel tidak memiliki kolom koordinat; aplikasi hanya membaca koordinat yang ditulis eksplisit di kolom *Deskripsi Titik LOT* (bisa dimatikan). Sisanya: input manual / klik di peta / import CSV / **deteksi otomatis** → disimpan di `localCoordinates`. Deteksi otomatis mencari nama lokasi di OpenStreetMap Nominatim (hanya nama tempat + wilayah dari unit kerja yang dikirim, ±1 permintaan/detik) dan hanya menghasilkan *usulan* berkeyakinan tinggi/sedang/rendah; koordinat baru tersimpan setelah disetujui. Usulan disimpan terpisah di `drone_management_geocode_suggestions_v1`.
 * **Sertifikasi pilot** dari nomor SIDOPI masing-masing pilot, **bukan** dari kolom "Jumlah Pilot Bersertifikat".
 * **Konflik** dicek berbasis **tanggal + jam** (termasuk shift melewati tengah malam). Personel dikenali lintas baris via nomor WA ternormalisasi. Drone dibatasi "Jumlah Drone Layak Pakai" per pool pada waktu yang bersamaan.
 * Bila ada konflik/kesalahan validasi, rencana **hanya dapat disimpan sebagai Draft** (Ready/Deployed diblokir).

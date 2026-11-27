@@ -1,17 +1,18 @@
 import { useMemo, useState } from 'react';
-import { BarChart3, ChevronDown, ChevronUp, Crosshair, MapPin, X } from 'lucide-react';
+import { BarChart3, ChevronDown, ChevronUp, Crosshair } from 'lucide-react';
 import { DeploymentMap, type MapPoint } from '@/components/map/DeploymentMap';
 import { FilterPanel, MapLegend, MapToolbar } from '@/components/map/MapOverlays';
+import { CategoryRecap } from '@/components/map/CategoryRecap';
+import { NoCoordinatePanel, type PreviewPoint } from '@/components/map/NoCoordinatePanel';
 import { StatCards } from '@/components/dashboard/StatCards';
 import { ChartsPanel } from '@/components/dashboard/ChartsPanel';
 import { SourceNotice } from '@/components/layout/SourceNotice';
 import { Sheet } from '@/components/ui/overlay';
 import { Button } from '@/components/ui/button';
-import { MarkerDot } from '@/components/readiness/StatusBadges';
 import { useDerived } from '@/hooks/useDerived';
 import { useUiStore, toast } from '@/stores/uiStore';
 import { usePlanningStore } from '@/stores/planningStore';
-import { applyLocationFilters, countActiveFilters, EMPTY_FILTERS, placementStatus, type LocationFilters } from '@/utils/filters';
+import { applyLocationFilters, countActiveFilters, EMPTY_FILTERS, type LocationFilters } from '@/utils/filters';
 import type { MarkerStatus } from '@/types';
 import { cn } from '@/utils/cn';
 import { validateLatLon } from '@/utils/coordinates';
@@ -34,7 +35,11 @@ export default function MapPage() {
   const [resetSignal, setResetSignal] = useState(0);
   const [focus, setFocus] = useState<{ lat: number; lon: number; seq: number } | null>(null);
 
+  const [preview, setPreview] = useState<PreviewPoint | null>(null);
+
   const filtered = useMemo(() => applyLocationFilters(d.idx.locations, filters, d), [d, filters]);
+  // basis rekap per jenis: semua filter lain tetap berlaku, filter jenis diabaikan
+  const filteredAnyCategory = useMemo(() => applyLocationFilters(d.idx.locations, { ...filters, category: '' }, d), [d, filters]);
   const points: MapPoint[] = useMemo(
     () =>
       filtered.flatMap((l) => {
@@ -80,6 +85,7 @@ export default function MapPage() {
           }}
           resetSignal={resetSignal}
           focus={focus}
+          preview={preview}
         />
       </div>
 
@@ -131,40 +137,31 @@ export default function MapPage() {
         </div>
       )}
 
-      {/* Panel lokasi tanpa koordinat */}
+      {/* Panel lokasi tanpa koordinat + deteksi otomatis */}
       {noCoordOpen && (
-        <div className={cn('glass-strong animate-in absolute right-2 z-[600] flex w-[calc(100%-1rem)] flex-col overflow-hidden rounded-[24px] sm:right-3 sm:w-80', prefs.showStatCards ? 'top-[128px]' : 'top-[60px]')} style={{ maxHeight: 'calc(100% - 140px)' }}>
-          <div className="flex items-center justify-between border-b border-ios-separator px-4 py-2.5">
-            <p className="text-sm font-semibold text-navy-900">Lokasi tanpa koordinat ({noCoord.length})</p>
-            <button onClick={() => setNoCoordOpen(false)} className="press grid size-7 place-items-center rounded-full bg-ios-fill text-slate-500" aria-label="Tutup">
-              <X className="size-4" />
-            </button>
-          </div>
-          <p className="px-3 pt-2 text-[11px] text-slate-500">Marker tidak ditampilkan tanpa koordinat valid. Koordinat tidak dikira-kira; input manual disimpan di Local Storage.</p>
-          <ul className="flex-1 divide-y divide-ios-separator overflow-y-auto">
-            {noCoord.map((l) => (
-              <li key={l.id} className="flex items-start gap-2 px-3 py-2">
-                <MarkerDot status={placementStatus(d, l.id)} className="mt-1" />
-                <button className="min-w-0 flex-1 text-left" onClick={() => openDrawer(l.id)}>
-                  <p className="truncate text-xs font-medium text-slate-800">{l.name}</p>
-                  <p className="truncate text-[11px] text-slate-500">{l.unitKerja}</p>
-                  {l.coordinateIssue && <p className="text-[10px] text-amber-700">Format koordinat di teks LOT tidak dapat dipastikan</p>}
-                </button>
-                <Button size="icon-sm" variant="outline" onClick={() => openCoordinate(l.id)} title="Input koordinat">
-                  <MapPin />
-                </Button>
-                <Button size="icon-sm" variant="outline" onClick={() => setPickFor(l.id)} title="Pilih di peta">
-                  <Crosshair />
-                </Button>
-              </li>
-            ))}
-            {!noCoord.length && <li className="px-3 py-4 text-xs text-slate-500">Semua lokasi (sesuai filter) memiliki koordinat.</li>}
-          </ul>
-        </div>
+        <NoCoordinatePanel
+          d={d}
+          locations={noCoord}
+          className={cn('absolute right-2 z-[600] w-[calc(100%-1rem)] sm:right-3 sm:w-96', prefs.showStatCards ? 'top-[128px]' : 'top-[60px]')}
+          style={{ maxHeight: 'calc(100% - 140px)' }}
+          preview={preview}
+          onPreview={(p) => {
+            setPreview(p);
+            if (p) setFocus({ lat: p.lat, lon: p.lon, seq: Date.now() });
+          }}
+          onOpen={openDrawer}
+          onInput={openCoordinate}
+          onPickOnMap={setPickFor}
+          onClose={() => {
+            setNoCoordOpen(false);
+            setPreview(null);
+          }}
+        />
       )}
 
-      {/* Legenda */}
-      <div className="pointer-events-none absolute bottom-24 left-2 z-[500] w-64 sm:left-3 lg:bottom-3">
+      {/* Rekap jenis lokasi + legenda */}
+      <div className="pointer-events-none absolute bottom-24 left-2 z-[500] flex w-72 flex-col gap-2 sm:left-3 lg:bottom-3">
+        <CategoryRecap d={d} locations={filteredAnyCategory} active={filters.category} onSelect={(c) => setFilters((f) => ({ ...f, category: c }))} />
         <MapLegend counts={counts} />
       </div>
 

@@ -1,6 +1,7 @@
 import type { Derived } from '@/hooks/useDerived';
 import type { MarkerStatus, SourceLocation, SourceReadiness, StreamTestStatus } from '@/types';
 import { nameKey } from './text';
+import { classifyLocation, type LocationCategory } from './locationCategory';
 
 export interface LocationFilters {
   search: string;
@@ -12,6 +13,7 @@ export interface LocationFilters {
   certifiedPilot: '' | 'yes' | 'no';
   airworthyDrone: '' | 'yes' | 'no';
   stream: '' | StreamTestStatus;
+  category: '' | LocationCategory;
 }
 
 export const EMPTY_FILTERS: LocationFilters = {
@@ -24,6 +26,7 @@ export const EMPTY_FILTERS: LocationFilters = {
   certifiedPilot: '',
   airworthyDrone: '',
   stream: '',
+  category: '',
 };
 
 export function countActiveFilters(f: LocationFilters): number {
@@ -48,6 +51,7 @@ export function applyLocationFilters(locs: SourceLocation[], f: LocationFilters,
   return locs.filter((l) => {
     if (q && !nameKey(`${l.name} ${l.unitKerja} ${l.subLocations.join(' ')} ${l.koordinatorName}`).includes(q)) return false;
     if (f.unitKerja && l.unitKerja !== f.unitKerja) return false;
+    if (f.category && classifyLocation(l) !== f.category) return false;
     if (f.provinsi && l.provinsi !== f.provinsi) return false;
     if (f.statusLokasi && (l.statusLokasi || '(Tidak diisi)') !== f.statusLokasi) return false;
     if (f.readiness && l.readiness !== f.readiness) return false;
