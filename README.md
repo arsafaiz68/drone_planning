@@ -26,6 +26,16 @@ Google Spreadsheet ──(read-only)──► Apps Script Web App (GET, JSON) �
 | **Laporan** | 10 jenis laporan, filter (unit, lokasi, status penempatan, status kesiapan, rentang tanggal), export **Excel / CSV / JSON**, Excel lengkap semua laporan |
 | **Pengaturan** | URL API & worksheet, uji koneksi, muat sumber dari file, export/import JSON perencanaan, import/export koordinat CSV, aturan kesiapan yang dapat diubah, multi-tim, kualitas data & pemetaan kolom, kapasitas Local Storage |
 
+### Sinkronisasi GitHub (opsional, banyak perangkat)
+
+Pengaturan › **Sinkronisasi GitHub** menyimpan data perencanaan ke satu file JSON (format sama dengan export JSON) di **repo GitHub privat terpisah** milik pengguna lewat GitHub Contents API — tanpa export/import manual.
+
+* Siapkan repo privat (mis. `drone_planning_data`) dan *fine-grained token* dengan akses hanya ke repo itu, izin **Contents: Read and write**. Jangan memakai repo kode (publik, dan setiap simpan memicu deploy ulang).
+* Token disimpan **per perangkat** di Local Storage (`drone_management_github_sync_config_v1`), tidak ikut ke file yang disinkron. **Jangan** menaruh token di `.env`/`VITE_*` — nilainya masuk ke bundle website publik.
+* Sinkron otomatis: saat aplikasi dibuka, ±3 detik setelah ada perubahan, tiap 1 menit, dan saat tab aktif/online kembali.
+* Konflik antar perangkat digabung per rencana/tim/koordinat/catatan (merge 3 arah, yang terbaru menang; penghapusan ikut tersinkron). Basemap & tampilan statistik tetap per perangkat.
+* Google Spreadsheet tetap read-only; `npm run check:readonly` hanya mengizinkan metode tulis di `src/services/githubSyncService.ts` ke `api.github.com`.
+
 ### Aturan penting yang diimplementasikan
 
 * **Status marker = status perencanaan lokal** (hijau/kuning/merah/biru/abu-abu), dibedakan dari kolom "Status Kesiapan" spreadsheet.

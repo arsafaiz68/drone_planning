@@ -19,7 +19,11 @@ import {
   Wifi,
   WifiOff,
   X,
+  Cloud,
+  CloudOff,
 } from 'lucide-react';
+import { startGithubSync, useSyncStore } from '@/stores/syncStore';
+import { SYNC_STATUS_LABEL } from '@/components/layout/GithubSyncSettings';
 import { useSourceStore } from '@/stores/sourceStore';
 import { setIndexProvider, usePlanningStore } from '@/stores/planningStore';
 import { toast, useUiStore } from '@/stores/uiStore';
@@ -64,6 +68,8 @@ function useBootstrap() {
     });
   }, []);
 
+  useEffect(() => startGithubSync(), []);
+
   useEffect(() => {
     void init(prefs.apiUrlOverride, prefs.sheetNames);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -102,6 +108,26 @@ function ConnectionIndicator() {
   );
 }
 
+function SyncIndicator() {
+  const status = useSyncStore((s) => s.status);
+  const error = useSyncStore((s) => s.error);
+  const lastSyncAt = useSyncStore((s) => s.lastSyncAt);
+  if (status === 'off') return null;
+  const dot = { idle: 'bg-ios-green', pending: 'bg-ios-orange', syncing: 'bg-ios-blue animate-pulse', error: 'bg-ios-red', off: 'bg-ios-gray' }[status];
+  const Icon = status === 'error' ? CloudOff : Cloud;
+  return (
+    <NavLink
+      to="/pengaturan"
+      className="flex h-8 items-center gap-2 rounded-full bg-ios-fill px-3 text-xs font-medium text-slate-700"
+      title={`Sinkronisasi GitHub: ${SYNC_STATUS_LABEL[status]}${lastSyncAt ? ` · terakhir ${formatDateTime(lastSyncAt)}` : ''}${error ? ` · ${error}` : ''}`}
+    >
+      <Icon className="size-3.5" />
+      <span className={cn('size-2 rounded-full', dot)} />
+      <span className="hidden md:inline">{SYNC_STATUS_LABEL[status]}</span>
+    </NavLink>
+  );
+}
+
 function Header() {
   const setSidebarOpen = useUiStore((s) => s.setSidebarOpen);
   const loading = useSourceStore((s) => s.loading);
@@ -109,6 +135,7 @@ function Header() {
   const originLabel = useSourceStore((s) => s.originLabel);
   const refresh = useSourceStore((s) => s.refresh);
   const prefs = usePlanningStore((s) => s.data.userPreferences);
+  const syncOn = useSyncStore((s) => s.status !== 'off');
   const loc = useLocation();
   const current = NAV_ITEMS.find((n) => (n.end ? loc.pathname === n.to : loc.pathname.startsWith(n.to)));
 
@@ -131,9 +158,10 @@ function Header() {
         </p>
         <p className="hidden truncate text-[11px] text-slate-500 sm:block">
           Sinkronisasi terakhir: {formatDateTime(lastSync)}
-          {originLabel ? ` · ${originLabel}` : ''} · Spreadsheet read-only · Perencanaan tersimpan di perangkat ini
+          {originLabel ? ` · ${originLabel}` : ''} · Spreadsheet read-only · Perencanaan {syncOn ? 'tersinkron ke GitHub' : 'tersimpan di perangkat ini'}
         </p>
       </div>
+      <SyncIndicator />
       <ConnectionIndicator />
       <Button size="sm" onClick={onRefresh} disabled={loading}>
         <RefreshCw className={cn(loading && 'animate-spin')} />

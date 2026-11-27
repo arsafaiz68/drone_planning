@@ -13,6 +13,8 @@ import { DEFAULT_READINESS_RULES, ENV, STORAGE_NAMESPACE } from '@/constants';
 import type { ReadinessRuleConfig, Severity } from '@/types';
 import { validateLatLon } from '@/utils/coordinates';
 import { formatDateTime } from '@/utils/text';
+import { GithubSyncSettings } from '@/components/layout/GithubSyncSettings';
+import { useSyncStore } from '@/stores/syncStore';
 
 function Section({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
   return (
@@ -245,7 +247,14 @@ export default function SettingsPage() {
           </Alert>
         </Section>
 
-        <Section title="Data perencanaan lokal" description={`Namespace Local Storage: ${STORAGE_NAMESPACE}. Data hanya tersedia di browser & perangkat ini dan tidak tersinkron ke pengguna lain.`}>
+        <Section
+          title="Sinkronisasi GitHub (banyak perangkat)"
+          description="Simpan data perencanaan ke satu file JSON di repo GitHub privat milik Anda, sehingga bisa dibuka di banyak perangkat tanpa export/import JSON. Spreadsheet tetap read-only."
+        >
+          <GithubSyncSettings />
+        </Section>
+
+        <Section title="Data perencanaan lokal" description={`Namespace Local Storage: ${STORAGE_NAMESPACE}. Tanpa sinkronisasi GitHub, data hanya tersedia di browser & perangkat ini.`}>
           <div className="text-xs text-slate-600">
             <p>
               {d.data.deploymentPlans.length} rencana · {d.data.localTeams.length} tim · {Object.keys(d.data.localCoordinates).length} koordinat manual · {Object.keys(d.data.localNotes).length} catatan
@@ -295,7 +304,10 @@ export default function SettingsPage() {
               onClick={async () => {
                 const ok = await confirm({
                   title: 'Hapus seluruh data perencanaan lokal?',
-                  description: 'Semua rencana, tim, koordinat manual, catatan, dan preferensi di perangkat ini akan dihapus. Spreadsheet tidak terpengaruh.',
+                  description:
+                    useSyncStore.getState().status !== 'off'
+                      ? 'Sinkronisasi GitHub AKTIF: semua rencana, tim, koordinat manual, dan catatan juga akan terhapus dari file di GitHub dan dari SEMUA perangkat yang tersinkron. Untuk hanya melepas perangkat ini, gunakan "Putuskan" di bagian Sinkronisasi GitHub. Spreadsheet tidak terpengaruh.'
+                      : 'Semua rencana, tim, koordinat manual, catatan, dan preferensi di perangkat ini akan dihapus. Spreadsheet tidak terpengaruh.',
                   confirmLabel: 'Hapus semua',
                   destructive: true,
                 });

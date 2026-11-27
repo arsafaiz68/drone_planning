@@ -3,7 +3,9 @@
  * Pemeriksa statis: memastikan tidak ada operasi tulis ke Google Spreadsheet.
  *  - apps-script/Code.gs tidak boleh memuat doPost / fungsi penulisan SpreadsheetApp.
  *  - Manifest Apps Script harus memakai scope spreadsheets.readonly.
- *  - Kode frontend tidak boleh melakukan fetch dengan method selain GET.
+ *  - Kode frontend tidak boleh melakukan fetch dengan method selain GET, kecuali
+ *    src/services/githubSyncService.ts (sinkronisasi data PERENCANAAN ke repo GitHub pengguna,
+ *    hanya ke api.github.com — bukan ke spreadsheet).
  * Jalankan: npm run check:readonly
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -28,7 +30,11 @@ function walk(dir) {
     if (statSync(p).isDirectory()) walk(p);
     else if (/\.(ts|tsx)$/.test(n)) {
       const s = readFileSync(p, 'utf8');
-      if (/method\s*:\s*['"](POST|PUT|PATCH|DELETE)['"]/i.test(s)) errors.push(`${p}: fetch dengan method tulis`);
+      const isGithubSync = p.replace(/\\/g, '/').endsWith('src/services/githubSyncService.ts');
+      if (isGithubSync) {
+        if (/script\.google|googleapis|spreadsheet/i.test(s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, ''))) errors.push(`${p}: modul sinkron GitHub tidak boleh menyentuh Google`);
+        if (!/GITHUB_API = 'https:\/\/api\.github\.com'/.test(s)) errors.push(`${p}: tujuan tulis harus api.github.com`);
+      } else if (/method\s*:\s*['"](POST|PUT|PATCH|DELETE)['"]/i.test(s)) errors.push(`${p}: fetch dengan method tulis`);
       if (/navigator\.sendBeacon|XMLHttpRequest/.test(s)) errors.push(`${p}: sendBeacon/XMLHttpRequest tidak diizinkan`);
     }
   }

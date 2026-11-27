@@ -7,14 +7,15 @@ import { normalizeApiResponse, mapReadiness, mapStreamTest } from '../src/servic
 import { buildSourceIndex } from '../src/services/sourceIndex';
 import { computeAllConflicts } from '../src/services/conflictService';
 import { validatePlan } from '../src/services/planningService';
-import { validatePlanningData } from '../src/services/localStorageService';
+import { emptyPlanningData, validatePlanningData } from '../src/services/localStorageService';
+import { fetchRemote, mergePlanningData, pushRemote } from '../src/services/githubSyncService';
 import { extractCoordinatesFromText } from '../src/utils/coordinates';
 import { findOverlap } from '../src/utils/time';
 import { isPlaceholder, normalizeHeader, normalizePhone, parseUploadMbps, splitSubLocations } from '../src/utils/text';
 import { DEFAULT_PREFERENCES } from '../src/constants';
 import { classifyLocation } from '../src/utils/locationCategory';
 import { buildQueries, geocodeLocation, regionFromUnit, scoreResult } from '../src/services/geocodeService';
-import type { ApiResponse, DeploymentPlan } from '../src/types';
+import type { ApiResponse, DeploymentPlan, PlanningData } from '../src/types';
 
 const H = [
   'Timestamp', 'Unit Kerja / UPT', 'Nama Lokasi Pantau Utama ', 'Nama Pilot 1', 'Nomor Sertifikat SIDOPI Pilot 1', 'Nomor Kontak Pilot 1 (WA Aktif)',
@@ -255,6 +256,62 @@ describe('deteksi koordinat (alur pencarian)', () => {
       const r = await geocodeLocation({ name: 'Pelabuhan Ciwandan', rowName: 'Pelabuhan Ciwandan', unitKerja: 'KSOP Kelas I Banten', provinsi: '' }, { wait: async () => {} });
       expect(seen).toEqual(['Pelabuhan Ciwandan, Banten', 'Pelabuhan Ciwandan', 'ciwandan, Banten']);
       expect(r[0]).toMatchObject({ approximate: true, confidence: 'low', lat: -6.03 });
+    } finally {
+      globalThis.fetch = orig;
+    }
+  });
+});
+
+describe('sinkronisasi GitHub', () => {
+  const mkPlan = (id: string, updatedAt: string, name = id): DeploymentPlan => ({ ...plan(id, 0, null, { startDate: '2026-12-20', endDate: '2026-12-20', startTime: '08:00', endTime: '12:00' }, 'Draft'), name, updatedAt });
+  const data = (plans: DeploymentPlan[], extra: Partial<PlanningData> = {}): PlanningData => ({ ...emptyPlanningData(), deploymentPlans: plans, ...extra });
+
+  it('merge 3 arah: edit terbaru menang, hapus ikut, data baru digabung', () => {
+    const base = data([mkPlan('a', '1'), mkPlan('b', '1'), mkPlan('c', '1')]);
+    const local = data([mkPlan('a', '2', 'A lokal'), mkPlan('c', '1'), mkPlan('l', '2')]); // edit a, hapus b, tambah l
+    const remote = data([mkPlan('a', '1'), mkPlan('b', '1'), mkPlan('c', '3', 'C remote'), mkPlan('r', '2')]); // edit c, tambah r
+    const m = mergePlanningData(base, local, remote);
+    expect(Object.fromEntries(m.deploymentPlans.map((p) => [p.id, p.name]))).toEqual({ a: 'A lokal', c: 'C remote', l: 'l', r: 'r' });
+  });
+  it('hapus di satu perangkat tidak menang atas edit yang lebih baru di perangkat lain', () => {
+    const base = data([mkPlan('a', '1')]);
+    const m = mergePlanningData(base, data([]), data([mkPlan('a', '5', 'diedit')]));
+    expect(m.deploymentPlans.map((p) => p.name)).toEqual(['diedit']);
+  });
+  it('perangkat baru mengambil pengaturan bersama, tetapi basemap tetap lokal', () => {
+    const remote = data([mkPlan('a', '1')], { userPreferences: { ...DEFAULT_PREFERENCES, allowMultiTeamGlobal: true, basemap: 'esri' }, updatedAt: '2000-01-01' });
+    const m = mergePlanningData(null, data([]), remote);
+    expect(m.userPreferences.allowMultiTeamGlobal).toBe(true);
+    expect(m.userPreferences.basemap).toBe('osm');
+    expect(m.deploymentPlans).toHaveLength(1);
+  });
+
+  it('baca/tulis file via Contents API (UTF-8, sha, 409 bila basi)', async () => {
+    let file: { sha: string; content: string } | null = null;
+    let n = 0;
+    const orig = globalThis.fetch;
+    const calls: string[] = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      const u = new URL(url);
+      calls.push(`${init?.method ?? 'GET'} ${u.pathname}`);
+      if (!u.pathname.includes('/contents/')) return new Response(JSON.stringify({ full_name: 'o/r', private: true, default_branch: 'main', permissions: { push: true } }));
+      if (!init?.method) return file ? new Response(JSON.stringify({ sha: file.sha, content: file.content, encoding: 'base64' })) : new Response('{}', { status: 404 });
+      const body = JSON.parse(String(init.body));
+      if ((file?.sha ?? undefined) !== body.sha) return new Response(JSON.stringify({ message: 'sha mismatch' }), { status: 409 });
+      file = { sha: `s${++n}`, content: body.content };
+      return new Response(JSON.stringify({ content: { sha: file.sha } }));
+    }) as typeof fetch;
+    try {
+      const cfg = { owner: 'o', repo: 'r', branch: 'main', path: 'data/planning.json', token: 't', auto: true, deviceName: 'Uji' };
+      expect(await fetchRemote(cfg)).toBeNull();
+      const d = data([mkPlan('a', '1', 'Pelabuhan Ciwandan — “catatan” ✓')]);
+      const sha1 = await pushRemote(cfg, d, null);
+      const got = await fetchRemote(cfg);
+      expect(got?.sha).toBe(sha1);
+      expect(got?.data.deploymentPlans[0].name).toBe('Pelabuhan Ciwandan — “catatan” ✓');
+      await pushRemote(cfg, d, sha1);
+      await expect(pushRemote(cfg, d, sha1)).rejects.toMatchObject({ status: 409 });
+      expect(calls.some((c) => c.includes('/contents/data/planning.json'))).toBe(true);
     } finally {
       globalThis.fetch = orig;
     }
